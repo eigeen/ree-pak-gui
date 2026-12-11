@@ -1,0 +1,11 @@
+{
+  "version": 2,
+  "packages": [
+    {
+      "name": "ree-native",
+      "version": "0.1.0",
+      "path": "ext/ree-native",
+      "module": "ree-native"
+    }
+  ]
+}

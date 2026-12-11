@@ -1,17 +1,26 @@
 {
-  "files": [],
-  "references": [
-    {
-      "path": "./tsconfig.node.json"
-    },
-    {
-      "path": "./tsconfig.app.json"
-    }
+  "extends": "./.nsh/tsconfig.json",
+  "include": [
+    "**/*.ts",
+    "**/*.tsx"
   ],
   "compilerOptions": {
-    "baseUrl": ".",
     "paths": {
-      "@/*": ["./src/*"]
+      "nsh": [
+        "./.nsh/types/nsh/index.d.ts"
+      ],
+      "nsh/*": [
+        "./.nsh/types/nsh/*.d.ts"
+      ],
+      "*": [
+        "./.nsh/types/*.d.ts"
+      ],
+      "@/*": [
+        "./*"
+      ]
     }
-  }
+  },
+  "exclude": [
+    "scripts"
+  ]
 }

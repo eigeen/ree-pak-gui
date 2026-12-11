@@ -1,40 +1,10 @@
-# Logs
-logs
-*.log
-npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-pnpm-debug.log*
-lerna-debug.log*
-
-node_modules
-.DS_Store
-dist
-dist-ssr
-coverage
+.nsh/
+target/
 *.local
+*.local.test.tsx
 
-/cypress/videos/
-/cypress/screenshots/
-
-# Editor directories and files
-.vscode/*
-!.vscode/settings.recommend.json
-.idea
-*.suo
-*.ntvs*
-*.njsproj
-*.sln
-*.sw?
-
-*.tsbuildinfo
-
-*.exe
-
-/assets
-/ree-pak-tools
-AGENTS.md
-/.ace
+# personal agent files
 /.claude
-# Generated wasm-bindgen frontend artifacts
-/src/wasm
+/.ace
+AGENTS.md
+crates/*/Cargo.lock

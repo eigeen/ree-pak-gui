@@ -1,0 +1,22 @@
+[package]
+name = "ree-pak-browser"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Read-only virtual file system over RE Engine pak sets: discovery, patch overlay, directory listing."
+
+[dependencies]
+ree-pak-core = { git = "https://github.com/eigeen/ree-pak-rs", rev = "efc1896", package = "ree-pak-core" }
+rustc-hash = "2.1"
+regex = "1"
+thiserror = "2.0"
+tempfile = "3.27"
+reqwest = { version = "0.12", default-features = false, features = ["gzip", "rustls-tls-native-roots", "system-proxy"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+tokio = { version = "1", features = ["macros", "rt", "time"] }
+tokio-util = "0.7"
+
+[dev-dependencies]
+flate2 = "1"

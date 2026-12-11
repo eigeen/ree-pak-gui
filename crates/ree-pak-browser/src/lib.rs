@@ -1,0 +1,23 @@
+//! Read-only browsing of RE Engine pak sets.
+//!
+//! [`discover`] turns the paths a user opens (a game directory, pak files) into an ordered pak list,
+//! [`Archive::open`] merges those paks into one directory tree where later patches win, and
+//! [`Archive::query`] gives sorted rows for a folder, pak or search, [`Selection`] the rows picked in it,
+//! and [`Archive::export`] writes files out, streaming each one.
+
+mod archive;
+mod discover;
+mod export;
+pub mod file_lists;
+mod inspect;
+mod query;
+mod selection;
+mod tree;
+
+pub use archive::{Archive, ArchiveError, FileInfo, LoadedPak};
+pub use discover::{DiscoverError, discover};
+pub use export::{ExportFailure, ExportProgress, ExportReport};
+pub use inspect::{Compression, Details, FileDetails, FolderDetails, Location, Override, PakSummary, Preview};
+pub use query::{KindCount, PakCount, Query, QueryFilter, QueryResult, QuerySource, SearchSpec};
+pub use selection::Selection;
+pub use tree::{NodeId, SortKey, file_kind};

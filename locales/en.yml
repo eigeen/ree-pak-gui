@@ -1,0 +1,111 @@
+welcome:
+  title: Open game resources
+  hint: Choose a game folder or pak files, or drop them on the window
+  openFolder: Open Game Folder…
+  openPaks: Open Pak Files…
+  opening: Reading…
+browser:
+  ancestors: Enclosing folders
+  trail: Location
+  more: More
+  navigation: Navigation
+  back: Back
+  forward: Forward
+  export: Export…
+  close: Close
+  table: Files
+  resize: Resize panes
+  loading: Loading…
+  empty: Empty folder
+  items:
+    one: 1 item
+    other: "%{count} items"
+  selected: "%{count} selected"
+  paks: "%{count} paks"
+  column:
+    name: Name
+    folder: Location
+    kind: Kind
+    size: Size
+    pak: Source
+  kind:
+    folder: Folder
+export:
+  preparing: Preparing export…
+  running: "Exporting %{done} of %{total} files, %{size}"
+  progress: Export progress
+  cancel: Stop
+  done: "Exported %{count} files (%{size})"
+  cancelled: "Stopped after %{count} files (%{size})"
+  failures: "%{count} files could not be exported, such as %{first}"
+  reveal: Show in Folder
+  dismiss: Dismiss
+lists:
+  menu: File name list
+  none: No file name list
+  local: Local list
+  downloading: "Downloading list… %{size}"
+  downloadingPercent: "Downloading list… %{percent}%"
+  failed: List download failed
+  retry: Download Again
+  cancel: Stop Download
+  forGame: "Lists for %{game}"
+  pickLocal: Choose Local List File…
+  game: Game
+  source:
+    ours: REE Pak Tool
+    contentEditor: Content Editor
+    local: Local
+  updateReady: Load Updated List
+  updateFound: Update available
+  progress: List download progress
+  noGame: None
+  coverage: "%{percent}% named"
+sidebar:
+  view: Sidebar
+  folders: Folders
+  paks: Paks
+search:
+  label: Search
+  placeholder: Search files, or enter a path and press Return
+  title: Search Results
+  caseSensitive: Match Case
+  regex: Regular Expression
+  invalid: Invalid regular expression
+  empty: No matching files
+filter:
+  kind: Kind
+  pak: Source
+  clear: Show All
+  many: "%{first} and %{count} more"
+  unknownKind: No extension
+  empty: No files match the filters
+paks:
+  provides: "%{provides} of %{entries} in use"
+inspector:
+  none: No file selected
+  files: Files
+  size: Size
+  compressed: Packed
+  compression:
+    label: Compression
+    none: None
+    unknown: Unknown
+  encrypted: Encrypted
+  yes: "Yes"
+  detected: Detected
+  pak: Source
+  offset: Offset
+  chunk: Chunk
+  hash: Hash
+  checksum: Checksum
+  overrides: Overridden versions
+preview:
+  title: Preview
+  mode: Preview mode
+  text: Text
+  hex: Hex
+  empty: Empty file
+  encrypted: Encrypted files cannot be previewed
+  unsupported: This compression format cannot be previewed
+  failed: Cannot read this file

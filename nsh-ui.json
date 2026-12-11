@@ -1,0 +1,10 @@
+{
+  "registry": "https://raw.githubusercontent.com/aningdev/shadcn-nsh/v0.19.0/public/r/{name}.json",
+  "theme": "theme-shadcn",
+  "aliases": {
+    "components": "./components",
+    "ui": "./components/ui",
+    "lib": "./lib/ui",
+    "theme": "./lib/ui/theme"
+  }
+}

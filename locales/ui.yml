@@ -1,0 +1,564 @@
+# The text this library says itself: what a component shows, and what it announces to a screen
+# reader, in a language the app does not write.
+#
+# `bun run registry:build` ships this file as the registry's `i18n` item, which installs it at
+# `locales/ui.yml` beside the app's `nsh.json`; the apps of this repository read it through the
+# symlinked copies beside their own `nsh.json`. Keys are `ui.<component>.<what it says>`
+# (`ui.editor.next` is the find bar's next-match button), and the words more than one component
+# says are the `ui.` keys above (`ui.close`, `ui.more`). Arguments are `%{name}` patterns; no key
+# is a sentence that changes with a count, so no language needs plurals: what counts is written
+# `<noun>: %{count}`.
+#
+# Every language carries every key: `nsh check` warns about a key one of them lacks, and about
+# `%{name}` patterns that differ between them.
+#
+# A numbered family folds its number into the last part, as a key is at most three parts:
+# `ui.calendar.month1` … `month12`, `ui.calendar.weekday0` … `weekday6`, `weekdayShort0` …
+# `weekdayShort6` (`scripts/lint/boundary.test.ts` checks the shape).
+_version: 2
+
+# The words more than one component says.
+
+ui.close:
+  en: Close
+  zh: 关闭
+
+ui.closeNamed:
+  en: Close %{name}
+  zh: 关闭%{name}
+
+ui.more:
+  en: More
+  zh: 更多
+
+ui.noResults:
+  en: No results
+  zh: 无结果
+
+ui.copy:
+  en: Copy
+  zh: 拷贝
+
+ui.copied:
+  en: Copied
+  zh: 已拷贝
+
+ui.breadcrumb.label:
+  en: Breadcrumb
+  zh: 面包屑导航
+
+ui.calendar.previousMonth:
+  en: Previous month
+  zh: 上个月
+
+ui.calendar.nextMonth:
+  en: Next month
+  zh: 下个月
+
+ui.calendar.month1:
+  en: January
+  zh: 一月
+
+ui.calendar.monthShort1:
+  en: Jan
+  zh: 1月
+
+ui.calendar.month2:
+  en: February
+  zh: 二月
+
+ui.calendar.monthShort2:
+  en: Feb
+  zh: 2月
+
+ui.calendar.month3:
+  en: March
+  zh: 三月
+
+ui.calendar.monthShort3:
+  en: Mar
+  zh: 3月
+
+ui.calendar.month4:
+  en: April
+  zh: 四月
+
+ui.calendar.monthShort4:
+  en: Apr
+  zh: 4月
+
+ui.calendar.month5:
+  en: May
+  zh: 五月
+
+ui.calendar.monthShort5:
+  en: May
+  zh: 5月
+
+ui.calendar.month6:
+  en: June
+  zh: 六月
+
+ui.calendar.monthShort6:
+  en: Jun
+  zh: 6月
+
+ui.calendar.month7:
+  en: July
+  zh: 七月
+
+ui.calendar.monthShort7:
+  en: Jul
+  zh: 7月
+
+ui.calendar.month8:
+  en: August
+  zh: 八月
+
+ui.calendar.monthShort8:
+  en: Aug
+  zh: 8月
+
+ui.calendar.month9:
+  en: September
+  zh: 九月
+
+ui.calendar.monthShort9:
+  en: Sep
+  zh: 9月
+
+ui.calendar.month10:
+  en: October
+  zh: 十月
+
+ui.calendar.monthShort10:
+  en: Oct
+  zh: 10月
+
+ui.calendar.month11:
+  en: November
+  zh: 十一月
+
+ui.calendar.monthShort11:
+  en: Nov
+  zh: 11月
+
+ui.calendar.month12:
+  en: December
+  zh: 十二月
+
+ui.calendar.monthShort12:
+  en: Dec
+  zh: 12月
+
+ui.calendar.weekdayShort0:
+  en: Su
+  zh: 日
+
+ui.calendar.weekdayShort1:
+  en: Mo
+  zh: 一
+
+ui.calendar.weekdayShort2:
+  en: Tu
+  zh: 二
+
+ui.calendar.weekdayShort3:
+  en: We
+  zh: 三
+
+ui.calendar.weekdayShort4:
+  en: Th
+  zh: 四
+
+ui.calendar.weekdayShort5:
+  en: Fr
+  zh: 五
+
+ui.calendar.weekdayShort6:
+  en: Sa
+  zh: 六
+
+ui.calendar.weekday0:
+  en: Sunday
+  zh: 星期日
+
+ui.calendar.weekday1:
+  en: Monday
+  zh: 星期一
+
+ui.calendar.weekday2:
+  en: Tuesday
+  zh: 星期二
+
+ui.calendar.weekday3:
+  en: Wednesday
+  zh: 星期三
+
+ui.calendar.weekday4:
+  en: Thursday
+  zh: 星期四
+
+ui.calendar.weekday5:
+  en: Friday
+  zh: 星期五
+
+ui.calendar.weekday6:
+  en: Saturday
+  zh: 星期六
+
+ui.carousel.previous:
+  en: Previous slide
+  zh: 上一张幻灯片
+
+ui.carousel.next:
+  en: Next slide
+  zh: 下一张幻灯片
+
+ui.carousel.choose:
+  en: Choose a slide
+  zh: 选择幻灯片
+
+ui.carousel.slide:
+  en: Slide %{index}
+  zh: 幻灯片 %{index}
+
+ui.codeBlock.label:
+  en: Code
+  zh: 代码
+
+ui.colorPicker.format:
+  en: "%{name} format, %{format}"
+  zh: "%{name}格式，%{format}"
+
+ui.colorPicker.hex:
+  en: "%{name} hex"
+  zh: "%{name}十六进制值"
+
+ui.colorPicker.channel:
+  en: "%{name} %{channel} value"
+  zh: "%{name}%{channel}值"
+
+ui.colorPicker.opacity:
+  en: "%{name} opacity value"
+  zh: "%{name}不透明度值"
+
+ui.colorPicker.copy:
+  en: Copy %{name}
+  zh: 拷贝%{name}
+
+ui.colorPicker.dropper:
+  en: Pick %{name} from the screen
+  zh: 从屏幕上拾取%{name}
+
+ui.colorPicker.dropperShort:
+  en: Pick
+  zh: 拾取
+
+ui.colorPicker.area:
+  en: "%{name} saturation and brightness"
+  zh: "%{name}饱和度与亮度"
+
+ui.colorPicker.hue:
+  en: "%{name} hue"
+  zh: "%{name}色相"
+
+ui.colorPicker.alpha:
+  en: "%{name} opacity"
+  zh: "%{name}不透明度"
+
+ui.colorPicker.trigger:
+  en: "%{label}, %{color}"
+  zh: "%{label}，%{color}"
+
+# A colour's format, as its menu names it: the letters name the format in every language.
+
+ui.colorPicker.formatHex:
+  en: HEX
+  zh: HEX
+
+ui.colorPicker.formatRgb:
+  en: RGB
+  zh: RGB
+
+ui.colorPicker.formatHsl:
+  en: HSL
+  zh: HSL
+
+ui.colorPicker.formatHsb:
+  en: HSB
+  zh: HSB
+
+ui.colorPicker.formatOklch:
+  en: OKLCH
+  zh: OKLCH
+
+# A colour's channels, as its fields name them.
+
+ui.colorPicker.channelRed:
+  en: Red
+  zh: 红
+
+ui.colorPicker.channelGreen:
+  en: Green
+  zh: 绿
+
+ui.colorPicker.channelBlue:
+  en: Blue
+  zh: 蓝
+
+ui.colorPicker.channelHue:
+  en: Hue
+  zh: 色相
+
+ui.colorPicker.channelSaturation:
+  en: Saturation
+  zh: 饱和度
+
+ui.colorPicker.channelLightness:
+  en: Lightness
+  zh: 明度
+
+ui.colorPicker.channelBrightness:
+  en: Brightness
+  zh: 亮度
+
+ui.colorPicker.channelChroma:
+  en: Chroma
+  zh: 彩度
+
+ui.combobox.remove:
+  en: Remove %{title}
+  zh: 移除%{title}
+
+ui.combobox.placeholder:
+  en: Select…
+  zh: 选择…
+
+ui.command.placeholder:
+  en: Type a command or search…
+  zh: 输入命令或搜索…
+
+ui.datePicker.placeholder:
+  en: Pick a date…
+  zh: 选择日期…
+
+ui.diffView.revert:
+  en: Revert
+  zh: 还原
+
+ui.diffView.keep:
+  en: Keep
+  zh: 保留
+
+ui.diffView.change:
+  en: "Change %{index}: %{label}"
+  zh: "更改 %{index}：%{label}"
+
+ui.editor.find:
+  en: Find
+  zh: 查找
+
+ui.editor.replace:
+  en: Replace
+  zh: 替换
+
+ui.editor.matchCase:
+  en: Match case
+  zh: 区分大小写
+
+ui.editor.wholeWord:
+  en: Whole word
+  zh: 全字匹配
+
+ui.editor.regex:
+  en: Regular expression
+  zh: 正则表达式
+
+ui.editor.previous:
+  en: Previous match
+  zh: 上一个匹配
+
+ui.editor.next:
+  en: Next match
+  zh: 下一个匹配
+
+ui.editor.close:
+  en: Close the find bar
+  zh: 关闭查找栏
+
+ui.editor.replaceThis:
+  en: Replace this match
+  zh: 替换此匹配
+
+ui.editor.replaceAll:
+  en: Replace all matches
+  zh: 替换所有匹配
+
+ui.editor.invalidPattern:
+  en: Invalid regular expression
+  zh: 无效的正则表达式
+
+ui.editor.position:
+  en: "%{current} of %{total}"
+  zh: "%{current}/%{total}"
+
+ui.editor.matches:
+  en: "Matches: %{count}"
+  zh: "匹配：%{count}"
+
+ui.editor.replaced:
+  en: "Replaced: %{count}"
+  zh: "已替换：%{count}"
+
+ui.emojiPicker.search:
+  en: Search emoji
+  zh: 搜索表情符号
+
+ui.emojiPicker.label:
+  en: Emoji
+  zh: 表情符号
+
+ui.emojiPicker.hint:
+  en: Pick an emoji
+  zh: 选择表情符号
+
+ui.emojiPicker.empty:
+  en: No emoji found
+  zh: 未找到表情符号
+
+ui.emojiPicker.loading:
+  en: Loading emoji…
+  zh: 正在加载表情符号…
+
+ui.emojiPicker.frequentlyUsed:
+  en: Frequently used
+  zh: 常用
+
+ui.emojiPicker.smileysEmotion:
+  en: Smileys & emotion
+  zh: 表情与情绪
+
+ui.emojiPicker.peopleBody:
+  en: People & body
+  zh: 人物与身体
+
+ui.emojiPicker.animalsNature:
+  en: Animals & nature
+  zh: 动物与自然
+
+ui.emojiPicker.foodDrink:
+  en: Food & drink
+  zh: 食物与饮品
+
+ui.emojiPicker.travelPlaces:
+  en: Travel & places
+  zh: 旅行与地点
+
+ui.emojiPicker.activities:
+  en: Activities
+  zh: 活动
+
+ui.emojiPicker.objects:
+  en: Objects
+  zh: 物品
+
+ui.emojiPicker.symbols:
+  en: Symbols
+  zh: 符号
+
+ui.emojiPicker.flags:
+  en: Flags
+  zh: 旗帜
+
+ui.emojiPicker.toneDefault:
+  en: Default skin tone
+  zh: 默认肤色
+
+ui.emojiPicker.toneLight:
+  en: Light skin tone
+  zh: 浅肤色
+
+ui.emojiPicker.toneMediumLight:
+  en: Medium-light skin tone
+  zh: 中浅肤色
+
+ui.emojiPicker.toneMedium:
+  en: Medium skin tone
+  zh: 中等肤色
+
+ui.emojiPicker.toneMediumDark:
+  en: Medium-dark skin tone
+  zh: 中深肤色
+
+ui.emojiPicker.toneDark:
+  en: Dark skin tone
+  zh: 深肤色
+
+ui.imageViewer.label:
+  en: Image
+  zh: 图片
+
+ui.messageScroller.toEnd:
+  en: Scroll to end
+  zh: 滚动到末尾
+
+ui.messageScroller.toStart:
+  en: Scroll to start
+  zh: 滚动到开头
+
+ui.navStack.back:
+  en: Back
+  zh: 返回
+
+ui.progress.stepLabel:
+  en: "%{label}, %{state}"
+  zh: "%{label}，%{state}"
+
+ui.progress.stepUpcoming:
+  en: upcoming
+  zh: 待开始
+
+ui.progress.stepCurrent:
+  en: current
+  zh: 进行中
+
+ui.progress.stepDone:
+  en: done
+  zh: 已完成
+
+ui.resizable.handle:
+  en: Resize
+  zh: 调整大小
+
+ui.select.placeholder:
+  en: Select…
+  zh: 选择…
+
+ui.sheet.grabber:
+  en: Resize sheet
+  zh: 调整面板大小
+
+ui.splitView.hideSidebar:
+  en: Hide the sidebar
+  zh: 隐藏侧边栏
+
+ui.splitView.showSidebar:
+  en: Show the sidebar
+  zh: 显示侧边栏
+
+ui.titleBar.close:
+  en: Close
+  zh: 关闭
+
+ui.titleBar.minimize:
+  en: Minimize
+  zh: 最小化
+
+ui.titleBar.zoom:
+  en: Zoom
+  zh: 缩放
+
+ui.titleBar.maximize:
+  en: Maximize
+  zh: 最大化

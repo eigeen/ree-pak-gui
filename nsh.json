@@ -1,0 +1,17 @@
+{
+  "name": "REE Pak Tool",
+  "id": "com.eigeen.reepaktool",
+  "version": "0.7.0",
+  "build": 1,
+  "dependencies": {
+    "ree-native": {
+      "path": "ext/ree-native"
+    }
+  },
+  "theme": "./theme.json",
+  "resolve": {
+    "alias": {
+      "@": "./"
+    }
+  }
+}

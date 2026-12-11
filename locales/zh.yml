@@ -1,0 +1,111 @@
+welcome:
+  title: 打开游戏资源
+  hint: 选择游戏目录或 pak 文件，或将它们拖到窗口中
+  openFolder: 打开游戏目录…
+  openPaks: 打开 pak 文件…
+  opening: 正在读取…
+browser:
+  ancestors: 上级文件夹
+  trail: 当前位置
+  more: 更多
+  navigation: 导航
+  back: 后退
+  forward: 前进
+  export: 导出…
+  close: 关闭
+  table: 文件列表
+  resize: 调整面板宽度
+  loading: 正在加载…
+  empty: 空文件夹
+  items:
+    one: 1 项
+    other: "%{count} 项"
+  selected: "已选 %{count} 项"
+  paks: "%{count} 个 pak"
+  column:
+    name: 名称
+    folder: 位置
+    kind: 类型
+    size: 大小
+    pak: 来源
+  kind:
+    folder: 文件夹
+export:
+  preparing: 正在准备导出…
+  running: "正在导出 %{done} / %{total} 个文件，%{size}"
+  progress: 导出进度
+  cancel: 停止
+  done: "已导出 %{count} 个文件（%{size}）"
+  cancelled: "已停止，导出了 %{count} 个文件（%{size}）"
+  failures: "%{count} 个文件未能导出，例如 %{first}"
+  reveal: 在文件夹中显示
+  dismiss: 关闭
+lists:
+  menu: 文件名清单
+  none: 未使用文件名清单
+  local: 本地清单
+  downloading: "正在下载清单… %{size}"
+  downloadingPercent: "正在下载清单… %{percent}%"
+  failed: 清单下载失败
+  retry: 重新下载
+  cancel: 停止下载
+  forGame: "%{game} 的清单"
+  pickLocal: 选择本地清单文件…
+  game: 游戏
+  source:
+    ours: REE Pak Tool
+    contentEditor: Content Editor
+    local: 本地
+  updateReady: 载入更新后的清单
+  updateFound: 有新版本
+  progress: 清单下载进度
+  noGame: 未选择
+  coverage: "已识别 %{percent}%"
+sidebar:
+  view: 侧栏内容
+  folders: 文件夹
+  paks: Pak
+search:
+  label: 搜索
+  placeholder: 搜索文件，或输入路径后按回车前往
+  title: 搜索结果
+  caseSensitive: 区分大小写
+  regex: 正则表达式
+  invalid: 正则表达式无效
+  empty: 没有匹配的文件
+filter:
+  kind: 类型
+  pak: 来源
+  clear: 显示全部
+  many: "%{first} 等 %{count} 项"
+  unknownKind: 无扩展名
+  empty: 没有符合筛选条件的文件
+paks:
+  provides: "生效 %{provides} / %{entries}"
+inspector:
+  none: 未选择文件
+  files: 文件数
+  size: 大小
+  compressed: 压缩后
+  compression:
+    label: 压缩
+    none: 无
+    unknown: 未知格式
+  encrypted: 加密
+  yes: 是
+  detected: 识别为
+  pak: 来源
+  offset: 偏移
+  chunk: 分块
+  hash: 哈希
+  checksum: 校验和
+  overrides: 被覆盖的版本
+preview:
+  title: 预览
+  mode: 预览方式
+  text: 文本
+  hex: 十六进制
+  empty: 空文件
+  encrypted: 加密文件无法预览
+  unsupported: 不支持此压缩格式的预览
+  failed: 无法读取此文件

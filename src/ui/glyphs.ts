@@ -1,0 +1,29 @@
+// Lucide icons the component library lacks, as nodes its `Icon` and buttons draw like their own.
+import type { IconNode } from "@/lib/ui/icons";
+
+export const Download: IconNode = [
+  ["path", { d: "M12 15V3" }],
+  ["path", { d: "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" }],
+  ["path", { d: "m7 10 5 5 5-5" }],
+];
+
+export const Package: IconNode = [
+  ["path", { d: "M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z" }],
+  ["path", { d: "M12 22V12" }],
+  ["polyline", { points: "3.29 7 12 12 20.71 7" }],
+  ["path", { d: "m7.5 4.27 9 5.15" }],
+];
+
+export const Regex: IconNode = [
+  ["path", { d: "M17 3v10" }],
+  ["path", { d: "m12.67 5.5 8.66 5" }],
+  ["path", { d: "m12.67 10.5 8.66-5" }],
+  ["path", { d: "M9 17a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v2a2 2 0 0 0 2 2h2a2 2 0 0 0 2-2v-2z" }],
+];
+
+export const CaseSensitive: IconNode = [
+  ["path", { d: "m3 15 4-8 4 8" }],
+  ["path", { d: "M4 13h6" }],
+  ["circle", { cx: "18", cy: "12", r: "3" }],
+  ["path", { d: "M21 9v6" }],
+];
