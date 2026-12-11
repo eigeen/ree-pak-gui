@@ -1,0 +1,5 @@
+{
+  "mcpServers": {
+    "nsh": { "type": "http", "url": "https://mcp.nsh.dev" }
+  }
+}

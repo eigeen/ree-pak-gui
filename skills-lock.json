@@ -1,10 +1,19 @@
 {
-  "version": 1,
   "skills": {
-    "shadcn-vue": {
-      "source": "noartem/laravel-vue-skills",
-      "sourceType": "github",
-      "computedHash": "be51072c8a02539c500dcb81a60680f36778ba9064fa2ea95181e40eb9564073"
+    "nsh": {
+      "commit": "02c8f4fbae450c705340178e1ce34e49a44961c8",
+      "computedHash": "77fbd485ef1ce76cf32fbf5b69f921eff7a22b74d2443f1ae07796cdb66cb242",
+      "skillPath": "skills/nsh/SKILL.md",
+      "source": "longbridge/nsh",
+      "sourceType": "github"
+    },
+    "nsh-design-guides": {
+      "commit": "02c8f4fbae450c705340178e1ce34e49a44961c8",
+      "computedHash": "c5856903061d91100ac00b4a0491ed5ec02ec21fdef8b11b4b0a0e5116c0b797",
+      "skillPath": "skills/nsh-design-guides/SKILL.md",
+      "source": "longbridge/nsh",
+      "sourceType": "github"
     }
-  }
+  },
+  "version": 2
 }
