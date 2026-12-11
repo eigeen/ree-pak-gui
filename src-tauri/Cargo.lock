@@ -4085,7 +4085,7 @@ dependencies = [
 [[package]]
 name = "ree-pak-core"
 version = "0.8.0"
-source = "git+https://github.com/eigeen/ree-pak-rs?rev=5988312#59883125d959c7d7238a69d10ec547078b65042e"
+source = "git+https://github.com/eigeen/ree-pak-rs?rev=e954412#e954412612b677b739a4664d367bc491565ac788"
 dependencies = [
  "bitflags 2.11.1",
  "byteorder",
