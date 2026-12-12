@@ -14,6 +14,27 @@ use crate::query::PathIndex;
 use crate::tree::{FileSlot, NodeId, NodeKind, ROOT, Tree, TreeBuilder};
 use crate::PakSummary;
 
+/// The core returns stored bytes for plain contiguous entries. Embedded texture
+/// compression can make the logical asset larger than this payload.
+pub(crate) fn payload_size(entry: &PakEntry) -> u64 {
+    if Archive::direct_offset(entry).is_some() {
+        entry.compressed_size()
+    } else {
+        entry.uncompressed_size()
+    }
+}
+
+impl Archive {
+    /// Only a contiguous entry without a codec maps directly to a file range.
+    pub(crate) fn direct_offset(entry: &PakEntry) -> Option<u64> {
+        use ree_pak_core::pak::{CompressionType, EncryptionType};
+        entry.file_offset().filter(|_| {
+            entry.compression_type() == CompressionType::None
+                && entry.encryption_type() == EncryptionType::None
+        })
+    }
+}
+
 /// Directory that holds files whose path is not in the name table, named by hash.
 pub const UNKNOWN_DIR: &str = "_Unknown";
 
@@ -128,7 +149,7 @@ impl Archive {
                 }
                 None => (format!("{UNKNOWN_DIR}/{hash:016X}"), false),
             };
-            let node = builder.insert_file(&path, slot, entry.uncompressed_size(), named);
+            let node = builder.insert_file(&path, slot, payload_size(entry), named);
             by_hash.insert(hash, node);
         }
 
@@ -213,6 +234,24 @@ impl Archive {
     /// destination instead of holding the whole file.
     pub fn reader(&self, node: NodeId) -> Result<impl Read + Send + '_, ArchiveError> {
         let slot = self.tree.node(node).and_then(|n| n.slot()).ok_or(ArchiveError::NotAFile(node))?;
+        self.slot_reader(node, slot)
+    }
+
+    /// A material may refer to the version beside its mesh even if a patch overrides it.
+    pub(crate) fn preferred_slot(&self, node: NodeId, preferred: u32) -> Option<FileSlot> {
+        let slot = self.tree.node(node)?.slot()?;
+        if slot.pak <= preferred {
+            return Some(slot);
+        }
+        let hash = self.paks()[slot.pak as usize].entries()[slot.entry as usize].hash();
+        let entries = &self.source.overridden_entries[preferred as usize];
+        Some(match entries.binary_search_by_key(&hash, |e| e.0) {
+            Ok(i) => FileSlot { pak: preferred, entry: entries[i].1 },
+            Err(_) => slot,
+        })
+    }
+
+    pub(crate) fn slot_reader(&self, node: NodeId, slot: FileSlot) -> Result<impl Read + Send + '_, ArchiveError> {
         let pak = &self.source.paks[slot.pak as usize];
         let entry = &pak.file.metadata().entries()[slot.entry as usize];
         pak.file

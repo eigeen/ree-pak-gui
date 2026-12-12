@@ -6,6 +6,7 @@ import { t } from "nsh/i18n";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@/components/ui/menu";
+import { openPack } from "../pack/PackDialog";
 import { ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { Button as BaseButton, Toggle } from "nsh/base";
 import { ChevronDown, ChevronLeft, ChevronRight, Ellipsis, Folder, Icon, Search, type IconSource } from "@/lib/ui/icons";
@@ -262,6 +263,7 @@ function Toolbar(props: { count: number }) {
         <MenuContent minWidth={200}>
           <MenuItem onSelect={() => void openFolder()}>{t("welcome.openFolder")}</MenuItem>
           <MenuItem onSelect={() => void openPakFiles()}>{t("welcome.openPaks")}</MenuItem>
+          <MenuItem onSelect={openPack}>{t("pack.open")}</MenuItem>
           <MenuSeparator />
           <MenuItem onSelect={openSettings}>{t("settings.open")}</MenuItem>
           <MenuSeparator />

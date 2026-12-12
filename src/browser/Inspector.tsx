@@ -9,6 +9,8 @@ import { File, Folder, Icon } from "@/lib/ui/icons";
 import { Segmented } from "../ui/segmented";
 import { currentArchive, currentFolder, inspectedNode, selectionSize } from "../store";
 import { archiveTitle, formatCount, formatSize } from "./format";
+import { ModelView } from "./ModelView";
+import { SoundBankView } from "./SoundBankView";
 
 /** Decompressed bytes read for a preview: enough to recognize and read the start of a file, quick for any size. */
 const PREVIEW_BYTES = 64 * 1024;
@@ -114,6 +116,13 @@ function FileView(props: { archive: Archive; node: number; details: FileDetails 
     ({ archive, node }) => archive.preview(node, PREVIEW_BYTES),
   );
   const d = () => props.details;
+  // What the file shows as besides text: a texture, a sound bank or a mesh.
+  const media = (): MediaSource | null => {
+    if (!readable() || preview.loading()) return null;
+    const { archive, node } = props;
+    const kind = preview()?.detectedKind === "tex" ? "image" : archive.isSoundBank(node) ? "sound" : archive.isModel(node) ? "model" : null;
+    return kind ? { archive, node, kind } : null;
+  };
   return (
     <>
       <Properties
@@ -146,7 +155,7 @@ function FileView(props: { archive: Archive; node: number; details: FileDetails 
       </If>
       <PreviewPane
         preview={preview.loading() ? undefined : preview()}
-        texture={!preview.loading() && preview()?.detectedKind === "tex" ? { archive: props.archive, node: props.node } : null}
+        media={media()}
         error={!readable() ? (d().encryption === "encrypted" ? t("preview.encrypted") : t("preview.unsupported")) : preview.error() !== undefined ? t("preview.failed") : null}
       />
     </>
@@ -166,16 +175,19 @@ function Section(props: { title: string; children?: JSX.Element; trailing?: JSX.
 }
 
 type TextureSource = { archive: Archive; node: number };
+type MediaSource = TextureSource & { kind: "image" | "sound" | "model" };
+const MEDIA_LABEL = { image: "preview.image", sound: "preview.sound", model: "preview.model" } as const;
 
-/** A texture as an image, other files as text, either as bytes: the image or text first, hexadecimal on request. */
-function PreviewPane(props: { preview: Preview | undefined; texture: TextureSource | null; error: string | null }) {
+/** A texture as an image, a sound bank as its media, a mesh in 3D, other files as text, any as bytes: the content
+ * first, hexadecimal on request. */
+function PreviewPane(props: { preview: Preview | undefined; media: MediaSource | null; error: string | null }) {
   const mode = signal<"content" | "hex">("content");
-  const hasContent = () => props.error == null && (props.texture != null || props.preview?.text != null);
+  const hasContent = () => props.error == null && (props.media != null || props.preview?.text != null);
   // A new file shows its content when it has some.
   effect(() => {
     if (props.preview) mode.set("content");
   });
-  const showing = () => (!hasContent() || mode() === "hex" ? "hex" : props.texture ? "image" : "text");
+  const showing = () => (!hasContent() || mode() === "hex" ? "hex" : props.media ? "media" : "text");
   const body = () => {
     const p = props.preview;
     if (props.error) return props.error;
@@ -194,7 +206,7 @@ function PreviewPane(props: { preview: Preview | undefined; texture: TextureSour
               label={t("preview.mode")}
               value={mode()}
               options={[
-                { value: "content", label: props.texture ? t("preview.image") : t("preview.text") },
+                { value: "content", label: props.media ? t(MEDIA_LABEL[props.media.kind]) : t("preview.text") },
                 { value: "hex", label: t("preview.hex") },
               ]}
               onChange={(next) => mode.set(next)}
@@ -204,7 +216,7 @@ function PreviewPane(props: { preview: Preview | undefined; texture: TextureSour
         }
       />
       <If
-        when={showing() === "image" ? props.texture : null}
+        when={showing() === "media" ? props.media : null}
         else={
           <Scroll class="flex-1" contentClass="px-4 pb-4">
             <View selectable>
@@ -213,7 +225,15 @@ function PreviewPane(props: { preview: Preview | undefined; texture: TextureSour
           </Scroll>
         }
       >
-        {(source) => <TextureView source={source()} />}
+        {(source) => (
+          <If when={source().kind === "sound"} else={
+            <If when={source().kind === "model"} else={<TextureView source={source()} />}>
+              <ModelView archive={source().archive} node={source().node} />
+            </If>
+          }>
+            <SoundBankView archive={source().archive} node={source().node} />
+          </If>
+        )}
       </If>
     </View>
   );

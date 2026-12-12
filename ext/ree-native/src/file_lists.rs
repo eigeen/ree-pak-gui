@@ -268,7 +268,7 @@ fn cache_root() -> Result<PathBuf, String> {
         .ok_or_else(|| "Application cache is unavailable".to_owned())
 }
 
-fn runtime() -> Result<&'static tokio::runtime::Runtime, String> {
+pub(super) fn runtime() -> Result<&'static tokio::runtime::Runtime, String> {
     static RUNTIME: OnceLock<Result<tokio::runtime::Runtime, String>> = OnceLock::new();
     RUNTIME
         .get_or_init(|| {

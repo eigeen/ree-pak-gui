@@ -10,8 +10,12 @@ mod discover;
 mod export;
 pub mod file_lists;
 mod inspect;
+pub mod model;
 mod query;
+pub mod output;
+pub mod repack;
 mod selection;
+pub mod sound;
 mod texture;
 mod tree;
 
@@ -23,3 +27,6 @@ pub use query::{KindCount, PakCount, Query, QueryFilter, QueryResult, QuerySourc
 pub use selection::Selection;
 pub use texture::{Texture, TextureError};
 pub use tree::{NodeId, SortKey, file_kind};
+
+#[cfg(test)]
+mod smoke;

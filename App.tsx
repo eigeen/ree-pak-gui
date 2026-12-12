@@ -4,6 +4,7 @@ import { Window } from "nsh/desktop";
 import { Browser } from "./src/browser/Browser";
 import { ConflictDialog } from "./src/browser/ConflictDialog";
 import { ExportToast } from "./src/browser/ExportToast";
+import { PackDialog } from "./src/pack/PackDialog";
 import { loadLists } from "./src/lists";
 import { openSettings, SettingsWindow } from "./src/settings/SettingsWindow";
 import { loadSettings } from "./src/settings/store";
@@ -18,6 +19,7 @@ function App() {
   return (
     <View class="flex-1 bg-background">
       <SettingsWindow />
+      <PackDialog />
       <ConflictDialog />
       <If when={currentArchive()} else={<Welcome />}>
         <Browser />

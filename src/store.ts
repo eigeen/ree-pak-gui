@@ -5,7 +5,7 @@ import { batch, Clipboard, signal, Storage } from "nsh";
 import {
   Archive,
   Desktop,
-  type Export,
+  type ExportConflict,
   type ExportFormat,
   type ExportLayout,
   type ExportStatus,
@@ -378,12 +378,21 @@ export const extendSelection = (row: number) => changeSelection((l) => l.extend(
 export const selectAll = () => changeSelection((l) => l.selectAll());
 export const clearSelection = () => changeSelection((l) => l.clearSelection());
 
+/** Files written to a folder the user picks: an export, a repack, a sound bank's media. Existing files it would
+ * replace are found by `scan` and asked about once; `run` leaves the ones at the indexes in `skip`. */
+export interface OutputTask {
+  scan(): Promise<number | null>;
+  conflicts(start: number, end: number): ExportConflict[];
+  run(skip: number[], onProgress: (status: ExportStatus) => void): Promise<ExportSummary>;
+  cancel(): void;
+}
+
 export type ExportState =
   | { phase: "choosing" }
   /** Asking which existing files to replace: `count` conflicts, read from `job`. */
-  | { phase: "conflicts"; job: Export; count: number }
+  | { phase: "conflicts"; job: OutputTask; count: number }
   /** `status` is `null` while the destination is looked over. */
-  | { phase: "running"; job: Export; status: ExportStatus | null }
+  | { phase: "running"; job: OutputTask; status: ExportStatus | null }
   | { phase: "done"; summary: ExportSummary }
   | { phase: "failed"; error: string };
 
@@ -399,12 +408,23 @@ const EXPORT_FOLDER_KEY = "exportFolder";
 /** Hears the conflict dialog's answer: the conflicts to leave as they are, or `null` to stop. */
 let answerConflicts: ((skip: number[] | null) => void) | null = null;
 
-/** Exports what is selected now: the selection is frozen before asking where to; existing files it would replace
- * are asked about once, before anything is written; then it writes in the background. */
+/** Exports what is selected now: the selection is frozen before asking where to. */
 export async function exportSelection(layout: ExportLayout = "selection", format: ExportFormat = "raw") {
   const current = listing();
   if (current == null || selectedCount() === 0 || isExporting()) return;
   const job = current.exportSelection(layout, format);
+  await writeOutput(async (dest) => ({
+    scan: () => job.scan(dest),
+    conflicts: (start, end) => job.conflicts(start, end),
+    run: (skip, onProgress) => job.run(dest, skip, onProgress),
+    cancel: () => job.cancel(),
+  }));
+}
+
+/** Asks for a folder, makes the task for it with `prepare`, asks once about the existing files it would replace, then
+ * writes in the background, its progress in the export capsule. One runs at a time. */
+export async function writeOutput(prepare: (dest: string) => Promise<OutputTask>) {
+  if (isExporting()) return;
   const before = exportState();
   exportState.set({ phase: "choosing" });
   try {
@@ -414,8 +434,9 @@ export async function exportSelection(layout: ExportLayout = "selection", format
       return;
     }
     Storage.setItem(EXPORT_FOLDER_KEY, dest).catch((error) => console.error("export: folder not kept", error));
+    const job = await prepare(dest);
     exportState.set({ phase: "running", job, status: null });
-    const count = await job.scan(dest);
+    const count = await job.scan();
     // Cancelled while scanning, or in the conflict dialog: nothing was written.
     const skip = count == null ? null : count > 0 ? await askConflicts(job, count) : [];
     if (skip == null) {
@@ -423,14 +444,14 @@ export async function exportSelection(layout: ExportLayout = "selection", format
       return;
     }
     exportState.set({ phase: "running", job, status: null });
-    const summary = await job.run(dest, skip, (status) => exportState.set({ phase: "running", job, status }));
+    const summary = await job.run(skip, (status) => exportState.set({ phase: "running", job, status }));
     exportState.set({ phase: "done", summary });
   } catch (error) {
     exportState.set({ phase: "failed", error: error instanceof Error ? error.message : String(error) });
   }
 }
 
-function askConflicts(job: Export, count: number) {
+function askConflicts(job: OutputTask, count: number) {
   return new Promise<number[] | null>((resolve) => {
     answerConflicts = (skip) => {
       answerConflicts = null;

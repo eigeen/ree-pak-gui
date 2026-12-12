@@ -106,7 +106,7 @@ impl Archive {
             .earlier_entries(slot.pak, hash)
             .map(|(pak, version)| Override {
                 pak,
-                size: version.uncompressed_size(),
+                size: crate::archive::payload_size(version),
             })
             .collect();
         Some(Details::File(FileDetails {
@@ -163,7 +163,7 @@ impl Archive {
                 "unknown compression method",
             )));
         }
-        let size = entry.uncompressed_size();
+        let size = crate::archive::payload_size(entry);
         let limit = size.min(limit);
         let mut bytes = Vec::with_capacity(limit as usize);
         if limit != 0 {

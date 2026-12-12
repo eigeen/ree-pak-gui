@@ -3,6 +3,10 @@
 //! page at a time, so no call moves more than a page between the two sides.
 
 mod file_lists;
+mod jobs;
+use jobs::{OutputJob, Repack, RepackPlan, RepackPreparation};
+mod sound;
+mod model;
 mod texture;
 mod workbench;
 
@@ -21,6 +25,12 @@ use workbench::{Details, KindCount, PakCount, PakSummary, Preview, QueryFilter, 
 
 #[native_module("ree-native")]
 fn native(registry: &mut Registry) {
+    use nsh_gpu::GpuRegistry;
+    registry.class::<model::ModelOpen>().class::<model::Model>()
+        .gpu_renderer("ree/model", model::Renderer::default);
+    registry.module::<sound::AudioCache>().module::<sound::Vgmstream>().class::<sound::VgmstreamInstall>()
+        .class::<sound::BankOpen>().class::<sound::SoundBank>().class::<sound::AudioPreview>().class::<sound::AudioClip>();
+    registry.module::<Repack>().class::<RepackPreparation>().class::<RepackPlan>().class::<OutputJob>();
     registry.module::<Desktop>().module::<FileLists>().class::<FileListFetch>().class::<ReadyList>()
         .class::<Archive>().class::<Listing>().class::<Export>()
         .class::<Texture>().register::<TextureImage>();
@@ -119,6 +129,20 @@ pub struct ArchiveNaming {
 
 #[class]
 impl Archive {
+    /// Whether this file has a versioned mesh extension.
+    pub fn is_model(&self, node: u32) -> bool { self.inner.is_model(node) }
+
+    /// Prepare LOD0 and its albedo textures for the chosen resolution.
+    pub fn model(&self, node: u32, resolution: model::Resolution) -> model::ModelOpen {
+        model::ModelOpen::new(self.inner.clone(), node, resolution)
+    }
+
+    /// Whether this node has a Wwise container extension.
+    pub fn is_sound_bank(&self, node: u32) -> bool { self.inner.is_sound_bank(node) }
+
+    /// Prepare a cancellable bank index lookup.
+    pub fn sound_bank(&self, node: u32) -> sound::BankOpen { sound::BankOpen::new(self.inner.clone(), node) }
+
     /// Opens a game folder or pak files, naming files from a ready list when given.
     pub async fn open(paths: Vec<String>, list: Option<Instance<ReadyList>>) -> Result<Archive, String> {
         let list = list.map(|list| list.with(|list| list.inner.clone()));

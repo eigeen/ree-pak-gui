@@ -147,6 +147,12 @@ preview:
   unsupported: This compression format cannot be previewed
   failed: Cannot read this file
   decodeFailed: Cannot decode this texture
+  sound: Audio
+  model: Model
+  soundFailed: Cannot read this sound bank
+  modelFailed: Cannot load this model
+  meshes: "%{count} meshes"
+  materials: "%{count} materials"
 settings:
   open: Settings…
   title: Settings
@@ -168,5 +174,41 @@ settings:
   listCache: File name list cache
   listCacheFreed: "Freed %{size}"
   clearListCache: Clear
+  audioCache: Audio preview cache
+  clearAudioCache: Clear
   dataFolder: Data folder
   showDataFolder: Show
+sound:
+  count: "%{count} sounds"
+  export: Export…
+  exportWav: Export All as WAV…
+  exportWem: Export All as WEM…
+  play: "Play #%{index}"
+  pause: Pause
+  resume: Play
+  progress: Playback progress
+  language: "Language %{id}"
+  hint: Choose a sound to play it
+  decoderNeeded: Playing and exporting WAV need the vgmstream decoder
+  getDecoder: Download Decoder
+  downloading: Downloading the decoder…
+  retry: Retry
+pack:
+  open: Pack…
+  title: Pack
+  addFolder: Add Folder…
+  addPaks: Add Paks…
+  close: Close
+  remove: Remove
+  empty: Drop folders or paks here, or add them above
+  sourceFiles: "%{count} files"
+  output: Output
+  each: One pak each
+  merged: One merged pak
+  fileNameHash: Use hex file names as path hashes
+  conflicts: "%{count} files come from more than one input"
+  choose: Choose source
+  skip: Leave out
+  reading: Reading…
+  summary: "%{count} files"
+  write: Pack To…

@@ -1,0 +1,160 @@
+//! JS owns a compact handle. Only the GPU thread reads the vertex arrays.
+use super::*;
+use browser::model::Model as Scene;
+use std::sync::{Mutex, OnceLock, Weak, atomic::AtomicU32};
+mod render;
+pub(super) use render::Renderer;
+
+fn registry() -> &'static Mutex<Vec<(u32, Weak<Mutex<render::Asset>>)>> {
+    static REGISTRY: OnceLock<Mutex<Vec<(u32, Weak<Mutex<render::Asset>>)>>> = OnceLock::new();
+    REGISTRY.get_or_init(Mutex::default)
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum Resolution {
+    Standard,
+    High,
+}
+/// A cancellable mesh and material lookup.
+#[class]
+pub struct ModelOpen {
+    source: Option<(Arc<browser::Archive>, u32, Resolution)>,
+    progress: Arc<browser::ExportProgress>,
+}
+impl ModelOpen {
+    pub(super) fn new(archive: Arc<browser::Archive>, id: u32, resolution: Resolution) -> Self {
+        Self {
+            source: Some((archive, id, resolution)),
+            progress: Arc::default(),
+        }
+    }
+}
+#[class]
+impl ModelOpen {
+    /// Stop reading or decoding further resources.
+    pub fn cancel(&self) {
+        self.progress.cancel()
+    }
+    /// Load the model once. Null on cancellation.
+    pub async fn run(this: Instance<Self>) -> Result<Option<Instance<Model>>, String> {
+        let (source, p) = this.with_mut(|s| (s.source.take(), s.progress.clone()));
+        let (archive, id, resolution) = source.ok_or("Already started")?;
+        let q = p.clone();
+        let result = blocking(move || archive.model(id, resolution == Resolution::High, &q))
+            .await
+            .map_err(|e| e.to_string())?;
+        if p.is_cancelled() {
+            return Ok(None);
+        }
+        let scene = result.map_err(|e| e.to_string())?;
+        static NEXT: AtomicU32 = AtomicU32::new(1);
+        let key = NEXT.fetch_add(1, Ordering::Relaxed);
+        let model = Model::new(key, scene);
+        let mut entries = registry().lock().unwrap();
+        entries.retain(|(_, weak)| weak.strong_count() != 0);
+        entries.push((key, Arc::downgrade(&model.asset)));
+        Ok(Some(Instance::new(model)))
+    }
+}
+#[derive(Clone, Debug, JsObject)]
+pub struct MeshInfo {
+    pub index: u32,
+    pub name: String,
+    pub material: u32,
+}
+#[derive(Clone, Debug, JsObject)]
+pub struct MaterialInfo {
+    pub name: String,
+    pub albedo: Option<String>,
+    pub normal: Option<String>,
+    pub texture: Option<String>,
+    pub mip: Option<u32>,
+    pub texture_error: Option<String>,
+}
+#[derive(Clone, Debug, JsObject)]
+pub struct Bounds {
+    pub min: Vec<f64>,
+    pub max: Vec<f64>,
+    pub center: Vec<f64>,
+    pub radius: f64,
+}
+fn bounds(s: &Scene) -> Bounds {
+    let b = s.geometry.bounds;
+    Bounds {
+        min: b.min.map(f64::from).to_vec(),
+        max: b.max.map(f64::from).to_vec(),
+        center: b.sphere_center.map(f64::from).to_vec(),
+        radius: b.sphere_radius.into(),
+    }
+}
+/// Hold for the lifetime of gpuView("ree/model"). Angles in radians, distance in mesh units.
+#[class]
+pub struct Model {
+    key: u32,
+    asset: Arc<Mutex<render::Asset>>,
+    bounds: Bounds,
+    meshes: Vec<MeshInfo>,
+    materials: Vec<MaterialInfo>,
+}
+impl Model {
+    fn new(key: u32, scene: Scene) -> Self {
+        let bounds = bounds(&scene);
+        let meshes = scene
+            .geometry
+            .meshes
+            .iter()
+            .enumerate()
+            .map(|(i, m)| MeshInfo {
+                index: i as u32,
+                name: m.name.clone(),
+                material: m.material_index as u32,
+            })
+            .collect();
+        let materials = scene
+            .geometry
+            .materials
+            .iter()
+            .enumerate()
+            .map(|(i, m)| {
+                let image = scene.albedo[i].map(|j| &scene.textures[j]);
+                MaterialInfo {
+                    name: m.name.clone(),
+                    albedo: m.albedo_texture_path.clone(),
+                    normal: m.normal_texture_path.clone(),
+                    texture: image.map(|v| v.path.clone()),
+                    mip: image.map(|v| v.mip),
+                    texture_error: scene.texture_errors[i].clone(),
+                }
+            })
+            .collect();
+        Self {
+            key,
+            bounds,
+            meshes,
+            materials,
+            asset: Arc::new(Mutex::new(render::Asset::Cpu(scene))),
+        }
+    }
+}
+#[class]
+impl Model {
+    /// Pass as the view's model prop.
+    #[getter]
+    pub fn key(&self) -> u32 {
+        self.key
+    }
+    /// The bounding box and orbit sphere.
+    #[getter]
+    pub fn bounds(&self) -> Bounds {
+        self.bounds.clone()
+    }
+    /// Indices used by the hidden prop and the materials list.
+    #[getter]
+    pub fn meshes(&self) -> Vec<MeshInfo> {
+        self.meshes.clone()
+    }
+    /// Missing or undecodable albedo references expose textureError and keep the geometry visible.
+    #[getter]
+    pub fn materials(&self) -> Vec<MaterialInfo> {
+        self.materials.clone()
+    }
+}

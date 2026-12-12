@@ -147,6 +147,12 @@ preview:
   unsupported: 不支持此压缩格式的预览
   failed: 无法读取此文件
   decodeFailed: 无法解码此贴图
+  sound: 音频
+  model: 模型
+  soundFailed: 无法读取此音频库
+  modelFailed: 无法加载此模型
+  meshes: "%{count} 个网格"
+  materials: "%{count} 个材质"
 settings:
   open: 设置…
   title: 设置
@@ -168,5 +174,41 @@ settings:
   listCache: 文件名清单缓存
   listCacheFreed: "已释放 %{size}"
   clearListCache: 清除
+  audioCache: 音频试听缓存
+  clearAudioCache: 清除
   dataFolder: 数据文件夹
   showDataFolder: 显示
+sound:
+  count: "%{count} 条音频"
+  export: 导出…
+  exportWav: 全部导出为 WAV…
+  exportWem: 全部导出为 WEM…
+  play: "播放第 %{index} 条"
+  pause: 暂停
+  resume: 播放
+  progress: 播放进度
+  language: "语言 %{id}"
+  hint: 选择一条音频试听
+  decoderNeeded: 试听和导出 WAV 需要 vgmstream 解码器
+  getDecoder: 下载解码器
+  downloading: 正在下载解码器…
+  retry: 重试
+pack:
+  open: 打包…
+  title: 打包
+  addFolder: 添加文件夹…
+  addPaks: 添加 pak…
+  close: 关闭
+  remove: 移除
+  empty: 将文件夹或 pak 拖到这里，或用上方按钮添加
+  sourceFiles: "%{count} 个文件"
+  output: 输出方式
+  each: 每项一个 pak
+  merged: 合并为一个 pak
+  fileNameHash: 文件名是哈希时直接用作路径哈希
+  conflicts: "%{count} 个文件有多个来源"
+  choose: 选择来源
+  skip: 不打包
+  reading: 正在读取…
+  summary: "共 %{count} 个文件"
+  write: 打包到…

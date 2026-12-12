@@ -50,3 +50,10 @@ export const LayoutGrid: IconNode = [
   ["rect", { width: "7", height: "7", x: "14", y: "14", rx: "1" }],
   ["rect", { width: "7", height: "7", x: "3", y: "14", rx: "1" }],
 ];
+
+export const Play: IconNode = [["polygon", { points: "6 3 20 12 6 21 6 3" }]];
+
+export const Pause: IconNode = [
+  ["rect", { x: "14", y: "4", width: "4", height: "16", rx: "1" }],
+  ["rect", { x: "6", y: "4", width: "4", height: "16", rx: "1" }],
+];

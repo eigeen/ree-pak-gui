@@ -2,7 +2,7 @@
 import { appInfo, openUrl, signal, Scroll, Text, token, View, type JSX } from "nsh";
 import { Button as BaseButton, Dialog } from "nsh/base";
 import { t } from "nsh/i18n";
-import { Desktop, FileLists } from "ree-native";
+import { AudioCache, Desktop, FileLists } from "ree-native";
 
 import { Button } from "@/components/ui/button";
 import { formatSize } from "../browser/format";
@@ -117,12 +117,39 @@ function StorageGroup() {
           {t("settings.clearListCache")}
         </Button>
       </Row>
+      <AudioCacheRow />
       <Row label={t("settings.dataFolder")} detail={folder}>
         <Button size="sm" variant="outline" onPress={() => void Desktop.reveal(folder)}>
           {t("settings.showDataFolder")}
         </Button>
       </Row>
     </Group>
+  );
+}
+
+/** The decoded sound previews kept on disk, and a way to free them. */
+function AudioCacheRow() {
+  const size = signal<number | null>(null);
+  const clearing = signal(false);
+  const measure = () => AudioCache.size().then(size.set, (error) => console.error("settings: audio cache size", error));
+  void measure();
+  const clear = async () => {
+    clearing.set(true);
+    try {
+      await AudioCache.clear();
+    } catch (error) {
+      console.error("settings: audio cache not cleared", error);
+    } finally {
+      await measure();
+      clearing.set(false);
+    }
+  };
+  return (
+    <Row label={t("settings.audioCache")} detail={size() == null ? undefined : formatSize(size()!)}>
+      <Button size="sm" variant="outline" pending={clearing()} disabled={!size()} onPress={() => void clear()}>
+        {t("settings.clearAudioCache")}
+      </Button>
+    </Row>
   );
 }
 

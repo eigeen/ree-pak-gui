@@ -503,7 +503,7 @@ impl Archive {
     }
 }
 
-fn persist(temp: tempfile::NamedTempFile, target: &Path, replace: bool) -> io::Result<()> {
+pub(crate) fn persist(temp: tempfile::NamedTempFile, target: &Path, replace: bool) -> io::Result<()> {
     if replace {
         temp.persist(target).map_err(|error| error.error)?;
     } else {

@@ -7,6 +7,7 @@ import { fileURLToPath } from "url";
 import { Button } from "@/components/ui/button";
 import { FolderOpen, Icon } from "@/lib/ui/icons";
 import { colors } from "@/lib/ui/theme";
+import { openPack } from "./pack/PackDialog";
 import { openSettings } from "./settings/SettingsWindow";
 import { Package, Sliders } from "./ui/glyphs";
 import { isOpening, lastOpenError, openFolder, openPakFiles, openPaths } from "./store";
@@ -34,6 +35,9 @@ export function Welcome() {
         </Button>
         <Button variant="outline" disabled={isOpening()} onPress={() => void openPakFiles()}>
           {t("welcome.openPaks")}
+        </Button>
+        <Button variant="ghost" onPress={openPack}>
+          {t("pack.open")}
         </Button>
       </View>
       <If when={isOpening()}>

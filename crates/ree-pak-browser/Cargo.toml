@@ -6,13 +6,19 @@ publish = false
 description = "Read-only virtual file system over RE Engine pak sets: discovery, patch overlay, directory listing."
 
 [dependencies]
+chrono = { version = "0.4", default-features = false, features = ["std"] }
 ree-pak-core = { git = "https://github.com/eigeen/ree-pak-rs", rev = "efc1896", package = "ree-pak-core" }
+ree-mesh = { path = "../ree-mesh" }
+re-sound = { git = "https://github.com/eigeen/re-sound", rev = "8db762d" }
+zip = { version = "2.6.1", default-features = false, features = ["deflate"] }
 re-tex = { git = "https://github.com/eigeen/re-tex", rev = "e229551" }
 image = { version = "0.25", default-features = false, features = ["png"] }
 rustc-hash = "2.1"
 regex = "1"
 thiserror = "2.0"
 tempfile = "3.27"
+walkdir = "2.5"
+same-file = "1"
 reqwest = { version = "0.12", default-features = false, features = ["gzip", "rustls-tls-native-roots", "system-proxy"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

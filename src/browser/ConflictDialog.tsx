@@ -3,11 +3,11 @@
 import { effect, List, signal, Text, token, untracked, View, type ReadonlyListSource } from "nsh";
 import { Checkbox, Dialog } from "nsh/base";
 import { t } from "nsh/i18n";
-import type { Export, ExportConflict } from "ree-native";
+import type { ExportConflict } from "ree-native";
 
 import { Button } from "@/components/ui/button";
 import { Check, Icon, Minus } from "@/lib/ui/icons";
-import { currentExport, resolveConflicts } from "../store";
+import { currentExport, resolveConflicts, type OutputTask } from "../store";
 import { formatCount, formatSize, formatTime } from "./format";
 
 export function ConflictDialog() {
@@ -16,7 +16,7 @@ export function ConflictDialog() {
     return state?.phase === "conflicts" ? state : null;
   };
   // Kept while the dialog fades out.
-  let last: { job: Export; count: number } | null = null;
+  let last: { job: OutputTask; count: number } | null = null;
   const shown = () => {
     const now = asking();
     if (now) last = now;
@@ -36,7 +36,7 @@ export function ConflictDialog() {
   );
 }
 
-function Conflicts(props: { job: Export; count: number }) {
+function Conflicts(props: { job: OutputTask; count: number }) {
   /** The conflicts unchecked: left as they are. Each export starts with all of them checked. */
   const kept = signal(new Set<number>());
   effect(() => {
@@ -122,7 +122,7 @@ function Box(props: { label: string; checked: boolean; indeterminate?: boolean; 
 }
 
 /** The conflicts as the list reads them: a block at a time, as they come into view. */
-function source(job: Export, count: number): ReadonlyListSource<ExportConflict> {
+function source(job: OutputTask, count: number): ReadonlyListSource<ExportConflict> {
   const cache = new Map<number, ExportConflict>();
   return {
     length: count,
