@@ -1,8 +1,9 @@
 // The inspector beside the listing: what the selected file is and where it comes from, the paks it overrides, and
-// the start of its content as text or bytes. With nothing selected in a folder, the folder itself.
+// the start of its content as an image, text or bytes. With nothing selected in a folder, the folder itself.
 import { resource, Scroll, signal, Text, token, View, effect, type JSX } from "nsh";
+import { windowState } from "nsh/desktop";
 import { t } from "nsh/i18n";
-import type { Archive, FileDetails, FolderDetails, Preview } from "ree-native";
+import { TextureImage, type Archive, type FileDetails, type FolderDetails, type Preview } from "ree-native";
 
 import { File, Folder, Icon } from "@/lib/ui/icons";
 import { Segmented } from "../ui/segmented";
@@ -145,6 +146,7 @@ function FileView(props: { archive: Archive; node: number; details: FileDetails 
       </If>
       <PreviewPane
         preview={preview.loading() ? undefined : preview()}
+        texture={!preview.loading() && preview()?.detectedKind === "tex" ? { archive: props.archive, node: props.node } : null}
         error={!readable() ? (d().encryption === "encrypted" ? t("preview.encrypted") : t("preview.unsupported")) : preview.error() !== undefined ? t("preview.failed") : null}
       />
     </>
@@ -163,14 +165,17 @@ function Section(props: { title: string; children?: JSX.Element; trailing?: JSX.
   );
 }
 
-function PreviewPane(props: { preview: Preview | undefined; error: string | null }) {
-  const mode = signal<"text" | "hex">("text");
-  const hasText = () => props.preview?.text != null;
-  // A new file shows as text when it reads as text.
+type TextureSource = { archive: Archive; node: number };
+
+/** A texture as an image, other files as text, either as bytes: the image or text first, hexadecimal on request. */
+function PreviewPane(props: { preview: Preview | undefined; texture: TextureSource | null; error: string | null }) {
+  const mode = signal<"content" | "hex">("content");
+  const hasContent = () => props.error == null && (props.texture != null || props.preview?.text != null);
+  // A new file shows its content when it has some.
   effect(() => {
-    if (props.preview) mode.set("text");
+    if (props.preview) mode.set("content");
   });
-  const showing = () => (hasText() && mode() === "text" ? "text" : "hex");
+  const showing = () => (!hasContent() || mode() === "hex" ? "hex" : props.texture ? "image" : "text");
   const body = () => {
     const p = props.preview;
     if (props.error) return props.error;
@@ -184,25 +189,83 @@ function PreviewPane(props: { preview: Preview | undefined; error: string | null
       <Section
         title={t("preview.title")}
         trailing={
-          <If when={hasText()}>
+          <If when={hasContent()}>
             <Segmented
               label={t("preview.mode")}
-              value={showing()}
+              value={mode()}
               options={[
-                { value: "text", label: t("preview.text") },
+                { value: "content", label: props.texture ? t("preview.image") : t("preview.text") },
                 { value: "hex", label: t("preview.hex") },
               ]}
               onChange={(next) => mode.set(next)}
-              class="h-6"
+              class="h-6 w-40"
             />
           </If>
         }
       />
-      <Scroll class="flex-1" contentClass="px-4 pb-4">
-        <View selectable>
-          <Text class={status() ? "text-[13px] text-muted-foreground" : `font-mono text-foreground ${showing() === "hex" ? "text-[11px]" : "text-xs"}`}>{body()}</Text>
-        </View>
-      </Scroll>
+      <If
+        when={showing() === "image" ? props.texture : null}
+        else={
+          <Scroll class="flex-1" contentClass="px-4 pb-4">
+            <View selectable>
+              <Text class={status() ? "text-[13px] text-muted-foreground" : `font-mono text-foreground ${showing() === "hex" ? "text-[11px]" : "text-xs"}`}>{body()}</Text>
+            </View>
+          </Scroll>
+        }
+      >
+        {(source) => <TextureView source={source()} />}
+      </If>
+    </View>
+  );
+}
+
+/** The side, in pixels, a texture decodes within for a box whose longer side is `pixels`: a power of two, so resizing
+ * the inspector decodes again only past a step. */
+function decodeSize(pixels: number): number {
+  return Math.min(4096, Math.max(256, 2 ** Math.ceil(Math.log2(Math.max(1, pixels)))));
+}
+
+/** The texture fitted to the space left, its size and format beneath. */
+function TextureView(props: { source: TextureSource }) {
+  const scale = windowState()?.scaleFactor ?? 1;
+  const size = signal<number | null>(null);
+  const decoded = resource(
+    () => {
+      const s = size();
+      return s == null ? null : { ...props.source, size: s };
+    },
+    async ({ archive, node, size }) => ({ node, texture: await archive.texture(node, size) }),
+  );
+  // The texture of the file shown before is not drawn for this one while it decodes.
+  const texture = () => {
+    const d = decoded();
+    return d && d.node === props.source.node ? d.texture : null;
+  };
+  const failed = () => decoded.error() !== undefined && !decoded.loading();
+  effect(() => {
+    if (failed()) console.error("texture: not decoded", decoded.error());
+  });
+  return (
+    <View class="flex-1 gap-2 px-4 pb-4">
+      <View
+        class="flex-1 items-center justify-center"
+        onLayout={({ bounds }) => {
+          const next = decodeSize(Math.max(bounds.size.width, bounds.size.height) * scale);
+          if (next !== size()) size.set(next);
+        }}
+      >
+        <If when={failed() ? null : texture()} else={<Text class="text-[13px] text-muted-foreground">{failed() ? t("preview.decodeFailed") : t("browser.loading")}</Text>}>
+          {(tex) => <TextureImage texture={tex().key} class="size-full" style={{ objectFit: "contain" }} />}
+        </If>
+      </View>
+      <If when={failed() ? null : texture()}>
+        {(tex) => (
+          <View selectable class="flex-row gap-3">
+            <Text class="text-xs text-foreground">{`${tex().width} × ${tex().height}`}</Text>
+            <Text class="text-xs text-muted-foreground">{tex().format}</Text>
+          </View>
+        )}
+      </If>
     </View>
   );
 }

@@ -16,6 +16,10 @@ browser:
   showInFolder: 在所属文件夹中显示
   close: 关闭
   table: 文件列表
+  grid: 缩略图视图
+  view: 显示方式
+  viewList: 列表
+  viewGrid: 缩略图
   expand: 展开
   collapse: 收起
   resize: 调整面板宽度
@@ -40,6 +44,7 @@ export:
   running: "正在导出 %{done} / %{total} 个文件，%{size}"
   progress: 导出进度
   cancel: 停止
+  png: 导出为 PNG…
   done: "已导出 %{count} 个文件（%{size}）"
   cancelled: "已停止，导出了 %{count} 个文件（%{size}）"
   doneSkipped: "已导出 %{count} 个文件（%{size}），跳过 %{skipped} 个"
@@ -123,15 +128,25 @@ inspector:
   hash: 哈希
   checksum: 校验和
   overrides: 被覆盖的版本
+viewer:
+  label: 看图
+  close: 关闭
+  previous: 上一张
+  next: 下一张
+  fit: 适合窗口
+  actual: 实际大小
+  channels: 通道
 preview:
   title: 预览
   mode: 预览方式
+  image: 图像
   text: 文本
   hex: 十六进制
   empty: 空文件
   encrypted: 加密文件无法预览
   unsupported: 不支持此压缩格式的预览
   failed: 无法读取此文件
+  decodeFailed: 无法解码此贴图
 settings:
   open: 设置…
   title: 设置

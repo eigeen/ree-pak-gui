@@ -127,6 +127,17 @@ impl Archive {
     }
 
     pub fn preview(&self, id: NodeId, max_bytes: u32) -> Result<Preview, ArchiveError> {
+        let (bytes, truncated) = self.read_start(id, u64::from(max_bytes))?;
+        Ok(Preview {
+            detected_kind: determine_extension_from_bytes(&bytes),
+            text: preview_text(&bytes, truncated),
+            bytes,
+            truncated,
+        })
+    }
+
+    /// The first `limit` decompressed bytes of file `id`, and whether it holds more.
+    pub(crate) fn read_start(&self, id: NodeId, limit: u64) -> Result<(Vec<u8>, bool), ArchiveError> {
         let slot = self
             .tree()
             .node(id)
@@ -139,7 +150,7 @@ impl Archive {
             source,
         };
 
-        // The core decrypts encrypted entries all at once. Preview must not allocate a whole file.
+        // The core decrypts encrypted entries all at once: a read of their start would hold the whole file.
         if entry.encryption_type() != EncryptionType::None {
             return Err(read_error(io::Error::new(
                 io::ErrorKind::Unsupported,
@@ -153,8 +164,8 @@ impl Archive {
             )));
         }
         let size = entry.uncompressed_size();
-        let limit = size.min(u64::from(max_bytes));
-        let mut bytes = Vec::with_capacity(limit.min(256 * 1024) as usize);
+        let limit = size.min(limit);
+        let mut bytes = Vec::with_capacity(limit as usize);
         if limit != 0 {
             if let Some(reader) = pak.legacy_reader(entry.offset_raw()).map_err(read_error)? {
                 reader.take(limit).read_to_end(&mut bytes).map_err(read_error)?;
@@ -168,13 +179,7 @@ impl Archive {
                 )));
             }
         }
-        let truncated = size > limit;
-        Ok(Preview {
-            detected_kind: determine_extension_from_bytes(&bytes),
-            text: preview_text(&bytes, truncated),
-            bytes,
-            truncated,
-        })
+        Ok((bytes, size > limit))
     }
 }
 

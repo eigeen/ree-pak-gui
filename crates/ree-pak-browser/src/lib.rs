@@ -12,12 +12,14 @@ pub mod file_lists;
 mod inspect;
 mod query;
 mod selection;
+mod texture;
 mod tree;
 
 pub use archive::{Archive, ArchiveError, FileInfo, LoadedPak};
 pub use discover::{DiscoverError, discover};
-pub use export::{ExportConflict, ExportFailure, ExportLayout, ExportOptions, ExportProgress, ExportReport};
+pub use export::{ExportConflict, ExportFailure, ExportFormat, ExportLayout, ExportOptions, ExportProgress, ExportReport};
 pub use inspect::{Compression, Details, FileDetails, FolderDetails, Location, Override, PakSummary, Preview};
 pub use query::{KindCount, PakCount, Query, QueryFilter, QueryResult, QuerySource, SearchSpec};
 pub use selection::Selection;
+pub use texture::{Texture, TextureError};
 pub use tree::{NodeId, SortKey, file_kind};

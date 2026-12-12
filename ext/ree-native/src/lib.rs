@@ -3,6 +3,7 @@
 //! page at a time, so no call moves more than a page between the two sides.
 
 mod file_lists;
+mod texture;
 mod workbench;
 
 use std::path::PathBuf;
@@ -15,12 +16,14 @@ use nsh_core::prelude::*;
 use ree_pak_browser as browser;
 
 use file_lists::{FileListFetch, FileLists, ReadyList};
+use texture::{Channels, Texture, TextureImage};
 use workbench::{Details, KindCount, PakCount, PakSummary, Preview, QueryFilter, QuerySource};
 
 #[native_module("ree-native")]
 fn native(registry: &mut Registry) {
     registry.module::<Desktop>().module::<FileLists>().class::<FileListFetch>().class::<ReadyList>()
-        .class::<Archive>().class::<Listing>().class::<Export>();
+        .class::<Archive>().class::<Listing>().class::<Export>()
+        .class::<Texture>().register::<TextureImage>();
 }
 
 /// System dialogs.
@@ -242,6 +245,25 @@ impl Archive {
         blocking(move || archive.preview(node, max_bytes).map(Into::into).map_err(|error| error.to_string()))
             .await.map_err(|error| error.to_string())?
     }
+
+    /// Decodes texture `node` at its largest mip within `maxSize` pixels a side, from its streamed copy when that is
+    /// larger, showing `channels` (`auto` when left out); rejects with why when it cannot.
+    pub async fn texture(this: Instance<Self>, node: u32, max_size: u32, channels: Option<Channels>) -> Result<Texture, String> {
+        let archive = this.with(|archive| Arc::clone(&archive.inner));
+        let texture = blocking(move || archive.texture(node, max_size).map_err(|error| error.to_string()))
+            .await
+            .map_err(|error| error.to_string())??;
+        Ok(Texture::new(texture, channels.unwrap_or_default()))
+    }
+
+    /// Decodes texture `node` from its own mips at the largest within `maxSize` pixels a side, for a thumbnail.
+    pub async fn thumbnail(this: Instance<Self>, node: u32, max_size: u32) -> Result<Texture, String> {
+        let archive = this.with(|archive| Arc::clone(&archive.inner));
+        let texture = blocking(move || archive.thumbnail(node, max_size).map_err(|error| error.to_string()))
+            .await
+            .map_err(|error| error.to_string())??;
+        Ok(Texture::new(texture, Channels::Auto))
+    }
 }
 
 /// One ordered result set and its selection; rows are read a range at a time.
@@ -387,13 +409,40 @@ impl Listing {
         self.selection.iter().map(|index| self.archive.path(self.nodes[index])).collect()
     }
 
+    /// The share of the place's own files (not those of folders opened in it) that are textures, 0 with no files.
+    #[getter]
+    pub fn texture_share(&self) -> f64 {
+        let (mut files, mut textures) = (0u32, 0u32);
+        for (index, &node) in self.nodes.iter().enumerate() {
+            if self.depths.get(index).is_some_and(|&depth| depth > 0) || self.archive.is_dir(node) {
+                continue;
+            }
+            files += 1;
+            textures += u32::from(self.archive.is_texture(node));
+        }
+        if files == 0 { 0.0 } else { f64::from(textures) / f64::from(files) }
+    }
+
+    /// The rows that are textures, in order: what a viewer steps through.
+    pub fn texture_rows(&self) -> Vec<u32> {
+        (0..self.nodes.len() as u32).filter(|&index| self.archive.is_texture(self.nodes[index as usize])).collect()
+    }
+
+    /// Whether the selection holds a texture or a folder, which may: what an export as PNG writes.
+    pub fn selection_has_textures(&self) -> bool {
+        self.selection.iter().any(|index| {
+            let node = self.nodes[index];
+            self.archive.is_dir(node) || self.archive.is_texture(node)
+        })
+    }
+
     /// Freezes the selected rows for a later call to `scan` and `run`.
-    pub fn export_selection(&self, layout: ExportLayout) -> Export {
+    pub fn export_selection(&self, layout: ExportLayout, format: Option<ExportFormat>) -> Export {
         Export {
             archive: Arc::clone(&self.archive),
             nodes: Arc::clone(&self.nodes),
             selection: Some(self.selection.clone()),
-            layout,
+            options: browser::ExportOptions { layout: layout.into(), format: format.unwrap_or_default().into(), ..Default::default() },
             conflicts: Arc::default(),
             progress: Arc::default(),
         }
@@ -415,6 +464,25 @@ impl From<ExportLayout> for browser::ExportLayout {
         match layout {
             ExportLayout::Selection => browser::ExportLayout::Selection,
             ExportLayout::FullPath => browser::ExportLayout::FullPath,
+        }
+    }
+}
+
+/// What each exported file is written as.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PropEnum)]
+pub enum ExportFormat {
+    /// As the archive holds it.
+    #[default]
+    Raw,
+    /// Textures only, each as a full-size PNG.
+    Png,
+}
+
+impl From<ExportFormat> for browser::ExportFormat {
+    fn from(format: ExportFormat) -> Self {
+        match format {
+            ExportFormat::Raw => browser::ExportFormat::Raw,
+            ExportFormat::Png => browser::ExportFormat::Png,
         }
     }
 }
@@ -470,7 +538,8 @@ pub struct Export {
     archive: Arc<browser::Archive>,
     nodes: Arc<Vec<u32>>,
     selection: Option<browser::Selection>,
-    layout: ExportLayout,
+    /// Where and as what the files go; `run` fills in what to skip and replace.
+    options: browser::ExportOptions,
     /// What the last `scan` found, which `run`'s `skip` indexes.
     conflicts: Arc<Vec<browser::ExportConflict>>,
     progress: Arc<browser::ExportProgress>,
@@ -484,15 +553,15 @@ impl Export {
     /// Looks for files at `dest` that the export would replace; resolves to how many, read with `conflicts`, or to
     /// null once `cancel` stops it.
     pub async fn scan(this: Instance<Self>, dest: String) -> Result<Option<f64>, String> {
-        let (archive, nodes, selection, layout, progress) = this
+        let (archive, nodes, selection, options, progress) = this
             .with(|export| {
                 export.selection.clone().map(|selection| {
-                    (Arc::clone(&export.archive), Arc::clone(&export.nodes), selection, export.layout, Arc::clone(&export.progress))
+                    (Arc::clone(&export.archive), Arc::clone(&export.nodes), selection, export.options.clone(), Arc::clone(&export.progress))
                 })
             })
             .ok_or("This export has already started")?;
         let found = blocking(move || {
-            archive.export_conflicts(selection.iter().map(|index| nodes[index]), &PathBuf::from(dest), layout.into(), &progress)
+            archive.export_conflicts(selection.iter().map(|index| nodes[index]), &PathBuf::from(dest), &options, &progress)
         })
         .await
         .map_err(|e| e.to_string())?;
@@ -540,7 +609,7 @@ impl Export {
                     }
                     let nodes_where = |keep: bool| export.conflicts.iter().zip(&kept).filter(move |&(_, &k)| k == keep).map(|(c, _)| c.node);
                     let (skip, replace) = (nodes_where(true).collect(), nodes_where(false).collect());
-                    let options = browser::ExportOptions { layout: export.layout.into(), skip, replace };
+                    let options = browser::ExportOptions { skip, replace, ..export.options.clone() };
                     export.conflicts = Arc::default();
                     (Arc::clone(&export.archive), Arc::clone(&export.nodes), selection, options, Arc::clone(&export.progress))
                 })

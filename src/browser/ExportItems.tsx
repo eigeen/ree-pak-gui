@@ -1,10 +1,11 @@
-// The two ways to export the selection, as menu rows with their shortcuts: from the selected items (each lands at
-// the folder's top) or with their full archive paths. The toolbar's export menu and a row's context menu share them.
+// The ways to export the selection, as menu rows with their shortcuts: from the selected items (each lands at the
+// folder's top), with their full archive paths, or its textures as PNG images. The toolbar's export menu and a row's
+// context menu share them.
 import { platform, Text, View } from "nsh";
 import { t } from "nsh/i18n";
 
 import { MenuItem, MenuShortcut } from "@/components/ui/menu";
-import { exportSelection, isExporting } from "../store";
+import { exportSelection, isExporting, selectionHasTextures } from "../store";
 
 /** A shortcut as the platform writes it: `Ctrl+Shift+E`, or `⇧⌘E` on a Mac. */
 export function shortcutLabel(key: string, shift = false) {
@@ -22,6 +23,9 @@ export function ExportItems() {
         disabled={isExporting()}
         onSelect={() => void exportSelection("fullPath")}
       />
+      <If when={selectionHasTextures()}>
+        <ShortcutItem label={t("export.png")} disabled={isExporting()} onSelect={() => void exportSelection("selection", "png")} />
+      </If>
     </>
   );
 }

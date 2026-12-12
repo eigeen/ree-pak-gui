@@ -11,7 +11,7 @@ import { Button as BaseButton, Toggle } from "nsh/base";
 import { ChevronDown, ChevronLeft, ChevronRight, Ellipsis, Folder, Icon, Search, type IconSource } from "@/lib/ui/icons";
 import { colors } from "@/lib/ui/theme";
 import { openSettings } from "../settings/SettingsWindow";
-import { CaseSensitive, Download, Regex } from "../ui/glyphs";
+import { CaseSensitive, Download, LayoutGrid, List, Regex } from "../ui/glyphs";
 import { fades, sinks } from "../ui/press";
 import { Capsule, CapsuleButton, CapsuleDivider } from "../ui/toolbar";
 import {
@@ -20,7 +20,9 @@ import {
   closeArchive,
   currentArchive,
   currentFolder,
+  currentListing,
   currentPlace,
+  currentView,
   currentSearchOptions,
   goBack,
   goForward,
@@ -35,13 +37,19 @@ import {
   selectAll,
   selectionSize,
   setSearchOptions,
+  setView,
+  viewerState,
+  type ViewMode,
 } from "../store";
 import { ArchiveCard } from "./ArchiveCard";
 import { ExportItems } from "./ExportItems";
 import { FileTable } from "./FileTable";
 import { FilterMenus } from "./FilterMenus";
 import { Inspector } from "./Inspector";
+import { loadListings } from "./listing";
 import { PakList } from "./PakList";
+import { ThumbnailGrid } from "./ThumbnailGrid";
+import { Viewer } from "./Viewer";
 import { archiveTitle, formatCount, isSingular } from "./format";
 
 /** Where the listing is, always in view: every folder from the archive down, each a press away (the middle ones
@@ -188,6 +196,27 @@ function OptionToggle(props: { icon: IconSource; label: string; pressed: boolean
   );
 }
 
+/** Rows or thumbnails for the place on screen. */
+function ViewSwitch() {
+  const choice = (mode: ViewMode, icon: IconSource, label: string) => (
+    <Toggle
+      accessibilityLabel={label}
+      tooltip={label}
+      pressed={currentView() === mode}
+      onChange={() => setView(mode)}
+      class={`h-6 w-7.5 items-center justify-center rounded-full hover:bg-hover active:bg-pressed aria-pressed:bg-raised aria-pressed:shadow-sm ${sinks()}`}
+    >
+      <Icon icon={icon} size={15} tint={colors.foreground} />
+    </Toggle>
+  );
+  return (
+    <Capsule label={t("browser.view")}>
+      {choice("list", List, t("browser.viewList"))}
+      {choice("grid", LayoutGrid, t("browser.viewGrid"))}
+    </Capsule>
+  );
+}
+
 function Toolbar(props: { count: number }) {
   return (
     <View class="h-13 flex-row items-center gap-3 px-3">
@@ -197,6 +226,7 @@ function Toolbar(props: { count: number }) {
         <CapsuleButton icon={ChevronRight} label={t("browser.forward")} disabled={!canGoForward()} onPress={goForward} />
       </Capsule>
       <Trail count={props.count} />
+      <ViewSwitch />
       {/* Exports the selection as picked; the other way waits behind the chevron. The gap between the halves is the
           toolbar showing through. */}
       <View class="flex-row gap-px">
@@ -272,7 +302,9 @@ function Sidebar() {
 const paneSizes = signal<number[]>([240, 0, 300]);
 
 export function Browser() {
-  const count = signal(0);
+  loadListings();
+  /** How many items the place holds: a folder's own, not those of the folders opened in it. */
+  const count = () => currentListing()?.itemCount ?? 0;
   keymap.bind(
     {
       "alt+left": goBack,
@@ -282,6 +314,8 @@ export function Browser() {
       "mod+a": selectAll,
       "mod+e": () => void exportSelection(),
       "mod+shift+e": () => void exportSelection("fullPath"),
+      "mod+1": () => setView("list"),
+      "mod+2": () => setView("grid"),
     },
     { when: "notEditing" },
   );
@@ -302,12 +336,17 @@ export function Browser() {
             <SearchField />
             <FilterMenus />
           </View>
-          <FileTable onCount={(items) => count.set(items)} />
+          <If when={currentView() === "grid"} else={<FileTable />}>
+            <ThumbnailGrid />
+          </If>
         </ResizablePanel>
         <ResizablePanel size={paneSizes()[2]} minSize={220} maxSize={560} fixed>
           <Inspector />
         </ResizablePanel>
       </ResizablePanelGroup>
+      <If when={viewerState()}>
+        <Viewer />
+      </If>
     </View>
   );
 }

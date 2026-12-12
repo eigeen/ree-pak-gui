@@ -11,7 +11,6 @@ import {
   LayoutAnimation,
   List,
   reduceMotion,
-  resource,
   signal,
   Text,
   token,
@@ -35,53 +34,28 @@ import { animate, EASINGS, motion } from "@/lib/ui/theme";
 import {
   clearSelection,
   copySelectedPaths,
-  currentArchive,
-  currentExpanded,
   currentFilter,
   currentListing,
   currentPlace,
   currentSort,
-  dropListing,
   extendSelection,
+  openViewer,
   requestedFocus,
   reveal,
   selectionChanged,
   selectRow,
   setExpanded,
-  showListing,
   toggleRow,
   toggleSort,
 } from "../store";
 import { ExportItems, shortcutLabel, ShortcutItem } from "./ExportItems";
 import { formatSize } from "./format";
+import { listingError } from "./listing";
 
-/** `onCount` hears how many items the place holds: a folder's own, not those of the folders opened in it. */
-export function FileTable(props: { onCount?: (items: number) => void }) {
+export function FileTable() {
   let list: ListRef | undefined;
   let host: ViewRef | undefined;
-
-  // Loads the place's listing; it reaches the screen only through `showListing`, so nothing acts on a listing that
-  // a newer place, filter, sort or opened folder has replaced. The listing on screen goes along: Rust keeps its
-  // selection when the source and filter are the same (a re-sort, a folder opened or closed in place).
-  const loaded = resource(
-    () => {
-      const archive = currentArchive();
-      if (!archive) return null;
-      return { archive, place: currentPlace(), filter: currentFilter(), sort: currentSort(), expanded: currentExpanded() };
-    },
-    ({ archive, place, filter, sort, expanded }) =>
-      archive.query(place, filter, sort.key, sort.descending, [...expanded], untracked(currentListing)),
-  );
-  effect(() => {
-    const next = loaded();
-    if (loaded.loading()) return;
-    // A failed query (a pattern that is not a regular expression) leaves no stale rows behind its message.
-    if (loaded.error() !== undefined) untracked(dropListing);
-    else if (next) untracked(() => showListing(next));
-  });
   const listing = currentListing;
-
-  effect(() => props.onCount?.(listing()?.itemCount ?? 0));
 
   // What the list shows: a snapshot of the listing, made again when the listing changes. A folder opened or closed
   // in place names the rows that came or went, so the list moves the rest instead of starting over. The selection is
@@ -142,6 +116,8 @@ export function FileTable(props: { onCount?: (items: number) => void }) {
 
   /** Scrolls row `row` into view, as little as it takes. */
   const bringIntoView = (row: number) => {
+    // Not laid out yet: the first layout brings the cursor in.
+    if (viewport === 0) return;
     const top = row * ROW_HEIGHT;
     if (top < offset) list?.scrollToOffset({ offset: top, animated: false });
     else if (top + ROW_HEIGHT > offset + viewport) list?.scrollToOffset({ offset: top + ROW_HEIGHT - viewport, animated: false });
@@ -154,7 +130,7 @@ export function FileTable(props: { onCount?: (items: number) => void }) {
       cursor = focus.row;
       if (listing()?.length) bringIntoView(focus.row);
       // Search results come in while the user types: the keyboard stays in the search field.
-      if (!("search" in currentPlace())) host?.focus();
+      if (focus.keyboard !== false && !("search" in currentPlace())) host?.focus();
     });
   });
 
@@ -170,10 +146,11 @@ export function FileTable(props: { onCount?: (items: number) => void }) {
     return now && row < now.listing.length ? now.at(row) : undefined;
   };
 
-  // A folder opens; in a flat listing a file opens its folder too, with the file selected.
+  // A folder opens, a texture opens in the viewer; in a flat listing another file opens its folder, with it selected.
   const open = (row: number) => {
     const target = rowAt(row);
-    if (target && (target.isDir || listing()?.flat)) reveal(target.node);
+    if (target?.kind === "tex") openViewer(row);
+    else if (target && (target.isDir || listing()?.flat)) reveal(target.node);
   };
 
   /** Opens folder row `row` in place or closes it; `follow` keeps the keyboard cursor on the selection (the arrows). */
@@ -246,6 +223,7 @@ export function FileTable(props: { onCount?: (items: number) => void }) {
         "shift+home": () => moveTo(0, true),
         "shift+end": () => moveTo(Number.MAX_SAFE_INTEGER, true),
         enter: () => cursor != null && open(cursor),
+        space: () => cursor != null && openViewer(cursor),
         left: () => step("left"),
         right: () => step("right"),
         escape: clearSelection,
@@ -301,7 +279,8 @@ export function FileTable(props: { onCount?: (items: number) => void }) {
 
   const emptyText = () => {
     const place = currentPlace();
-    if (loaded.error() !== undefined) return "search" in place && place.search.regex ? t("search.invalid") : String(loaded.error());
+    const error = listingError();
+    if (error !== undefined) return "search" in place && place.search.regex ? t("search.invalid") : String(error);
     if (listing() == null) return t("browser.loading");
     if (currentFilter()) return t("filter.empty");
     return "folder" in place ? t("browser.empty") : t("search.empty");
@@ -331,7 +310,9 @@ export function FileTable(props: { onCount?: (items: number) => void }) {
           offset = event.offset.y;
         }}
         onLayout={(event) => {
+          const first = viewport === 0;
           viewport = event.bounds.size.height;
+          if (first && cursor != null) bringIntoView(cursor);
         }}
         empty={
           <View class="flex-1 items-center justify-center py-16">
@@ -527,7 +508,7 @@ function RowView(props: {
 }
 
 /** What a row's context menu offers for the selection; `node` is the row it opened on. */
-function RowMenu(props: { node: number; flat: boolean }) {
+export function RowMenu(props: { node: number; flat: boolean }) {
   return (
     <>
       <ExportItems />

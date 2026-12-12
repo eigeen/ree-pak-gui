@@ -16,6 +16,10 @@ browser:
   showInFolder: Show in Enclosing Folder
   close: Close
   table: Files
+  grid: Thumbnail view
+  view: View
+  viewList: List
+  viewGrid: Thumbnails
   expand: Expand
   collapse: Collapse
   resize: Resize panes
@@ -40,6 +44,7 @@ export:
   running: "Exporting %{done} of %{total} files, %{size}"
   progress: Export progress
   cancel: Stop
+  png: Export as PNG…
   done: "Exported %{count} files (%{size})"
   cancelled: "Stopped after %{count} files (%{size})"
   doneSkipped: "Exported %{count} files (%{size}), skipped %{skipped}"
@@ -123,15 +128,25 @@ inspector:
   hash: Hash
   checksum: Checksum
   overrides: Overridden versions
+viewer:
+  label: Viewer
+  close: Close
+  previous: Previous
+  next: Next
+  fit: Fit
+  actual: Actual Size
+  channels: Channels
 preview:
   title: Preview
   mode: Preview mode
+  image: Image
   text: Text
   hex: Hex
   empty: Empty file
   encrypted: Encrypted files cannot be previewed
   unsupported: This compression format cannot be previewed
   failed: Cannot read this file
+  decodeFailed: Cannot decode this texture
 settings:
   open: Settings…
   title: Settings

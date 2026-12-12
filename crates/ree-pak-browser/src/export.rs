@@ -2,6 +2,7 @@
 
 mod paths;
 
+use std::borrow::Cow;
 use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -13,11 +14,14 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use tempfile::Builder;
 
 use crate::archive::Archive;
+use crate::texture::is_texture_name;
 use crate::tree::{NodeId, NodeKind};
 
 const BUFFER_SIZE: usize = 1 << 20;
 const MAX_WORKERS: usize = 8;
 const FAILURE_SAMPLES: usize = 20;
+/// Workers converting to PNG: each holds a decoded texture, up to 4096 × 4096 RGBA (64 MiB).
+const MAX_PNG_WORKERS: usize = 4;
 
 /// Counters and cancellation shared by the export and its caller.
 #[derive(Debug, Default)]
@@ -52,9 +56,20 @@ pub enum ExportLayout {
     FullPath,
 }
 
+/// What each file is written as.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ExportFormat {
+    /// Its bytes as the archive holds them.
+    #[default]
+    Raw,
+    /// Textures only, each as a PNG of its full-size image (`name.png`); other files are left out.
+    Png,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct ExportOptions {
     pub layout: ExportLayout,
+    pub format: ExportFormat,
     /// Files left out: nodes of `export_conflicts` the user chose to keep.
     pub skip: FxHashSet<NodeId>,
     /// Existing files the user chose to replace: nodes of `export_conflicts`. Any other file found in a target's place
@@ -188,7 +203,7 @@ impl Archive {
         if progress.is_cancelled() {
             return failures.report(progress);
         }
-        self.keep_writable_jobs(&mut plan, &directories, progress, &mut failures);
+        self.keep_writable_jobs(&mut plan, &directories, options.format, progress, &mut failures);
         if progress.is_cancelled() || plan.jobs.is_empty() {
             return failures.report(progress);
         }
@@ -200,7 +215,8 @@ impl Archive {
 
         let next = AtomicUsize::new(0);
         let failures = Mutex::new(failures);
-        let workers = std::thread::available_parallelism().map_or(1, |n| n.get()).min(MAX_WORKERS).min(plan.jobs.len());
+        let most = if options.format == ExportFormat::Png { MAX_PNG_WORKERS } else { MAX_WORKERS };
+        let workers = std::thread::available_parallelism().map_or(1, |n| n.get()).min(most).min(plan.jobs.len());
         std::thread::scope(|scope| {
             for _ in 0..workers {
                 scope.spawn(|| {
@@ -210,9 +226,13 @@ impl Archive {
                         let node = self.tree().get(job.node);
                         let directory = directories[job.directory as usize].as_ref().expect("writable directory");
                         let mut target = dest.join(directory);
-                        target.push(paths::component(job.node, &node.name).as_ref());
+                        target.push(output_name(job.node, &node.name, options.format).as_ref());
                         let replace = options.replace.contains(&job.node);
-                        match self.write_file(job.node, &target, replace, &mut buffer, progress) {
+                        let written = match options.format {
+                            ExportFormat::Raw => self.write_file(job.node, &target, replace, &mut buffer, progress),
+                            ExportFormat::Png => self.write_png(job.node, &target, replace, progress),
+                        };
+                        match written {
                             Ok(Some(bytes)) => {
                                 progress.bytes_committed.fetch_add(bytes, Ordering::Relaxed);
                                 progress.files_done.fetch_add(1, Ordering::Relaxed);
@@ -238,14 +258,13 @@ impl Archive {
         &self,
         nodes: impl IntoIterator<Item = NodeId>,
         dest: &Path,
-        layout: ExportLayout,
+        options: &ExportOptions,
         progress: &ExportProgress,
     ) -> Option<Vec<ExportConflict>> {
         if !dest.is_dir() {
             return Some(Vec::new());
         }
-        let options = ExportOptions { layout, ..ExportOptions::default() };
-        let plan = self.plan(nodes, &options, progress)?;
+        let plan = self.plan(nodes, options, progress)?;
         let tree = self.tree();
         let mut directories: Vec<Option<PathBuf>> = Vec::with_capacity(plan.directories.len() + 1);
         directories.push(Some(PathBuf::new()));
@@ -267,7 +286,7 @@ impl Archive {
             }
             let Some(directory) = &directories[job.directory as usize] else { continue };
             let node = tree.get(job.node);
-            let name = paths::component(job.node, &node.name);
+            let name = output_name(job.node, &node.name, options.format);
             if plan.alias_directories.contains(&job.directory) && !names.insert((job.directory, paths::case_key(&name))) {
                 continue;
             }
@@ -330,12 +349,13 @@ impl Archive {
             let Some(node) = tree.node(id) else { continue };
             match &node.kind {
                 NodeKind::File { .. } if options.skip.contains(&id) => skipped += 1,
+                NodeKind::File { .. } if options.format == ExportFormat::Png && !is_texture_name(&node.name) => {}
                 NodeKind::File { slot, size, .. } => {
                     let (pak, offset) = self.disk_order(*slot);
                     plan.jobs.push(Job { offset, pak, node: id, directory });
                     plan.bytes += size;
                     // The destination's top takes picks from any folder (a search's, an outline's), which may share a name.
-                    if directory == 0 || paths::can_alias(&node.name) {
+                    if directory == 0 || options.format == ExportFormat::Png || paths::can_alias(&node.name) {
                         plan.alias_directories.insert(directory);
                     }
                 }
@@ -416,6 +436,7 @@ impl Archive {
         &self,
         plan: &mut Plan,
         directories: &[Option<PathBuf>],
+        format: ExportFormat,
         progress: &ExportProgress,
         failures: &mut Failures,
     ) {
@@ -429,7 +450,7 @@ impl Archive {
             if !plan.alias_directories.contains(&job.directory) {
                 return true;
             }
-            let name = paths::component(job.node, &self.tree().get(job.node).name);
+            let name = output_name(job.node, &self.tree().get(job.node).name, format);
             if names.insert((job.directory, paths::case_key(&name))) {
                 return true;
             }
@@ -453,6 +474,57 @@ impl Archive {
         let expected = self.tree().get(id).size();
         write_checked(&mut reader, target, replace, expected, buffer, progress)
     }
+
+    /// Writes texture `id` at full size, from its streamed copy when that holds the full size, as a PNG.
+    fn write_png(&self, id: NodeId, target: &Path, replace: bool, progress: &ExportProgress) -> io::Result<Option<u64>> {
+        use image::ImageEncoder;
+
+        if progress.is_cancelled() {
+            return Ok(None);
+        }
+        let texture = self.texture(id, u32::MAX).map_err(io::Error::other)?;
+        if progress.is_cancelled() {
+            return Ok(None);
+        }
+        let mut temp = Builder::new().prefix(".ree-pak-").tempfile_in(target.parent().expect("export target parent"))?;
+        let mut out = io::BufWriter::new(temp.as_file_mut());
+        image::codecs::png::PngEncoder::new(&mut out)
+            .write_image(&texture.rgba, texture.pixel_width, texture.pixel_height, image::ExtendedColorType::Rgba8)
+            .map_err(io::Error::other)?;
+        out.flush()?;
+        drop(out);
+        progress.bytes_done.fetch_add(self.tree().get(id).size(), Ordering::Relaxed);
+        if progress.is_cancelled() {
+            return Ok(None);
+        }
+        let written = temp.as_file().metadata()?.len();
+        persist(temp, target, replace)?;
+        Ok(Some(written))
+    }
+}
+
+fn persist(temp: tempfile::NamedTempFile, target: &Path, replace: bool) -> io::Result<()> {
+    if replace {
+        temp.persist(target).map_err(|error| error.error)?;
+    } else {
+        temp.persist_noclobber(target).map_err(|error| error.error)?;
+    }
+    Ok(())
+}
+
+/// The name file `id` is written under.
+fn output_name(id: NodeId, name: &str, format: ExportFormat) -> Cow<'_, str> {
+    match format {
+        ExportFormat::Raw => paths::component(id, name),
+        ExportFormat::Png => Cow::Owned(paths::component(id, &png_name(name)).into_owned()),
+    }
+}
+
+/// `logo.tex.251211553` as `logo.png`.
+fn png_name(name: &str) -> String {
+    let parts: Vec<&str> = name.split('.').collect();
+    let stem = parts.iter().rposition(|part| part.eq_ignore_ascii_case("tex")).map_or(name.len(), |tex| parts[..tex].join(".").len());
+    format!("{}.png", &name[..stem])
 }
 
 fn name_collision() -> io::Error {
@@ -497,11 +569,7 @@ fn write_checked(
     if progress.is_cancelled() {
         return Ok(None);
     }
-    if replace {
-        temp.persist(target).map_err(|error| error.error)?;
-    } else {
-        temp.persist_noclobber(target).map_err(|error| error.error)?;
-    }
+    persist(temp, target, replace)?;
     Ok(Some(written))
 }
 
@@ -755,7 +823,7 @@ mod tests {
         // A folder where a file goes fails the export; it is not a file to replace.
         fs::create_dir(out.join("ui/sub/d.bin")).unwrap();
 
-        let scan = |dest: &Path| archive.export_conflicts([ui], dest, ExportLayout::Selection, &ExportProgress::default()).unwrap();
+        let scan = |dest: &Path| archive.export_conflicts([ui], dest, &ExportOptions::default(), &ExportProgress::default()).unwrap();
         assert!(scan(&dir.path().join("missing")).is_empty());
         let conflicts = scan(&out);
         let found: Vec<_> = conflicts.iter().map(|c| (c.path.replace('\\', "/"), c.size, c.existing_size)).collect();
@@ -787,7 +855,7 @@ mod tests {
         fs::create_dir(&out).unwrap();
         fs::write(out.join("x.bin"), b"old").unwrap();
 
-        let conflicts = archive.export_conflicts(picked, &out, ExportLayout::Selection, &ExportProgress::default()).unwrap();
+        let conflicts = archive.export_conflicts(picked, &out, &ExportOptions::default(), &ExportProgress::default()).unwrap();
         assert_eq!(conflicts.iter().map(|c| c.node).collect::<Vec<_>>(), [picked[0]]);
         let options = ExportOptions { replace: [picked[0]].into_iter().collect(), ..ExportOptions::default() };
         let report = archive.export(picked, &out, &options, &ExportProgress::default());
@@ -810,7 +878,7 @@ mod tests {
         let archive = open_pak(dir.path(), &[("ui/a.bin", b"a")]);
         let progress = ExportProgress::default();
         progress.cancel();
-        assert!(archive.export_conflicts([archive.resolve("ui").unwrap()], dir.path(), ExportLayout::Selection, &progress).is_none());
+        assert!(archive.export_conflicts([archive.resolve("ui").unwrap()], dir.path(), &ExportOptions::default(), &progress).is_none());
     }
 
     #[test]

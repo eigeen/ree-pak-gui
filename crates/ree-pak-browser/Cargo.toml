@@ -7,6 +7,8 @@ description = "Read-only virtual file system over RE Engine pak sets: discovery,
 
 [dependencies]
 ree-pak-core = { git = "https://github.com/eigeen/ree-pak-rs", rev = "efc1896", package = "ree-pak-core" }
+re-tex = { git = "https://github.com/eigeen/re-tex", rev = "e229551" }
+image = { version = "0.25", default-features = false, features = ["png"] }
 rustc-hash = "2.1"
 regex = "1"
 thiserror = "2.0"

@@ -6,6 +6,7 @@ import {
   Archive,
   Desktop,
   type Export,
+  type ExportFormat,
   type ExportLayout,
   type ExportStatus,
   type ExportSummary,
@@ -38,14 +39,22 @@ const listing = signal<Listing | null>(null);
 /** Mirrors of the listing's selection: how many rows, and a counter that moves on every change so rows reload. */
 const selectedCount = signal(0);
 const selectionRevision = signal(0);
-/** The row to scroll to and put the keyboard cursor on, after a listing loads or a path is entered. */
-const focusRequest = signal<{ row: number; select: boolean } | null>(null);
+/** The row to scroll to and put the keyboard cursor on, after a listing loads or a path is entered; `keyboard: false`
+ * leaves the keyboard where it is (the viewer stepping). */
+const focusRequest = signal<{ row: number; select: boolean; keyboard?: boolean } | null>(null);
 /** The node to select and scroll to once the next listing loads (where we came from, or what was selected). */
 const pendingFocus = signal<number | null>(null);
 /** What was selected in each visited folder, restored when going back to it. */
 const focusMemory = new Map<number, number>();
 /** The folders opened in place in each visited folder's listing, kept while the archive is open. */
 const expansions = signal(new Map<number, readonly number[]>());
+/** How each place was first shown: thumbnails when most of its own files are textures, rows otherwise. Decided once, by
+ * the place's first listing, so a listing reloaded for the view it chose does not change it. */
+const autoViews = signal(new Map<string, ViewMode>());
+/** The view the user chose for a place, kept while the archive is open; it overrides the automatic one there only. */
+const chosenViews = signal(new Map<string, ViewMode>());
+/** The texture viewer over the browser: the listing's texture rows it steps through, and the one shown. */
+const viewer = signal<{ rows: readonly number[]; index: number } | null>(null);
 /** Set while a folder opens or closes in place: the next listing keeps the scroll, and the keyboard cursor follows the
  * selection only when asked (the arrow keys, or a selection that passed to the folder closed around it). */
 let reshape: { follow: boolean } | null = null;
@@ -59,11 +68,29 @@ export const currentFolder = () => {
   const current = place();
   return "folder" in current ? current.folder : null;
 };
-/** The folders opened in place in the folder on screen; none for a pak's files or a search. */
+/** The folders opened in place in the folder on screen; none for a pak's files, a search or thumbnails. */
 export const currentExpanded = (): readonly number[] => {
   const folder = currentFolder();
-  return folder == null ? NONE : (expansions().get(folder) ?? NONE);
+  return folder == null || currentView() === "grid" ? NONE : (expansions().get(folder) ?? NONE);
 };
+
+export type ViewMode = "list" | "grid";
+/** A place as the user's choice of view is kept: one for all searches, so refining the text keeps it. */
+const choiceKey = (p: Place) => ("folder" in p ? `folder:${p.folder}` : "pak" in p ? `pak:${p.pak}` : "search");
+/** A place as its automatic view is decided: each search by its text, as its results differ. */
+const autoKey = (p: Place) => ("search" in p ? `search:${p.search.regex}:${p.search.caseSensitive}:${p.search.text}` : choiceKey(p));
+/** Rows or thumbnails: the user's choice for this place, else what its first listing decided. */
+export const currentView = (): ViewMode => {
+  const p = place();
+  return chosenViews().get(choiceKey(p)) ?? autoViews().get(autoKey(p)) ?? "list";
+};
+/** Shows the place on screen as rows or thumbnails, here only. */
+export function setView(mode: ViewMode) {
+  const key = choiceKey(place());
+  if (currentView() !== mode) chosenViews.update((all) => new Map(all).set(key, mode));
+}
+/** Share of a place's own files that are textures from which it opens as thumbnails. */
+const GRID_SHARE = 0.5;
 const NONE: readonly number[] = [];
 export const currentFilter = () => filter();
 export const currentSearchOptions = () => searchOptions();
@@ -117,6 +144,8 @@ function show(next: Archive, node: number) {
   focusMemory.clear();
   batch(() => {
     expansions.set(new Map());
+    autoViews.set(new Map());
+    chosenViews.set(new Map());
     archive.set(next);
     place.set({ folder: node });
     filter.set(null);
@@ -151,6 +180,8 @@ export function closeArchive() {
   clearListState();
   batch(() => {
     expansions.set(new Map());
+    autoViews.set(new Map());
+    chosenViews.set(new Map());
     archive.set(null);
     filter.set(null);
     backStack.set([]);
@@ -284,6 +315,12 @@ export function toggleSort(key: SortKey) {
 }
 
 function setListing(next: Listing | null) {
+  // The viewer steps through the rows of the listing it opened on.
+  if (next !== listing()) viewer.set(null);
+  if (next) {
+    const key = autoKey(place());
+    if (!autoViews().has(key)) autoViews.update((all) => new Map(all).set(key, next.textureShare >= GRID_SHARE ? "grid" : "list"));
+  }
   listing.set(next);
   selectedCount.set(next?.selectedCount ?? 0);
   selectionRevision.update((n) => n + 1);
@@ -364,10 +401,10 @@ let answerConflicts: ((skip: number[] | null) => void) | null = null;
 
 /** Exports what is selected now: the selection is frozen before asking where to; existing files it would replace
  * are asked about once, before anything is written; then it writes in the background. */
-export async function exportSelection(layout: ExportLayout = "selection") {
+export async function exportSelection(layout: ExportLayout = "selection", format: ExportFormat = "raw") {
   const current = listing();
   if (current == null || selectedCount() === 0 || isExporting()) return;
-  const job = current.exportSelection(layout);
+  const job = current.exportSelection(layout, format);
   const before = exportState();
   exportState.set({ phase: "choosing" });
   try {
@@ -406,6 +443,9 @@ function askConflicts(job: Export, count: number) {
 /** The conflict dialog's answer: the conflicts (by index) to leave as they are, or `null` to stop the export. */
 export const resolveConflicts = (skip: number[] | null) => answerConflicts?.(skip);
 
+/** Whether the selection holds a texture, or a folder that may: what an export as PNG writes. */
+export const selectionHasTextures = () => selectedCount() > 0 && (listing()?.selectionHasTextures() ?? false);
+
 /** Copies the archive paths of the selected rows, one per line. */
 export async function copySelectedPaths() {
   const paths = listing()?.selectedPaths() ?? [];
@@ -429,4 +469,44 @@ export function setExpanded(node: number, open: boolean, follow = false) {
   const next = open ? [...now, node] : now.filter((n) => n !== node);
   reshape = { follow };
   expansions.update((all) => new Map(all).set(folder, next));
+}
+
+/** The texture the viewer shows: its row and where it is among the listing's textures; `null` while it is closed. */
+export const viewerState = () => {
+  const now = viewer();
+  return now ? { row: now.rows[now.index], index: now.index, count: now.rows.length } : null;
+};
+
+/** Opens the viewer on row `row` when it is a texture, selecting it. */
+export function openViewer(row: number) {
+  const current = listing();
+  if (current == null) return;
+  const rows = current.textureRows();
+  const index = rows.indexOf(row);
+  if (index < 0) return;
+  selectRow(row);
+  viewer.set({ rows, index });
+}
+
+/** Shows the texture `step` places away among the listing's, selecting it; stops at either end. */
+export function stepViewer(step: number) {
+  const now = viewer();
+  if (now == null) return;
+  const index = Math.max(0, Math.min(now.rows.length - 1, now.index + step));
+  if (index === now.index) return;
+  batch(() => {
+    viewer.set({ ...now, index });
+    selectRow(now.rows[index]);
+    focusRequest.set({ row: now.rows[index], select: true, keyboard: false });
+  });
+}
+
+/** Closes the viewer; the listing takes the keyboard back at the texture it showed. */
+export function closeViewer() {
+  const now = viewer();
+  if (now == null) return;
+  batch(() => {
+    viewer.set(null);
+    focusRequest.set({ row: now.rows[now.index], select: true });
+  });
 }
