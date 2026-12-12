@@ -140,6 +140,11 @@ impl Archive {
     /// Whether this node has a Wwise container extension.
     pub fn is_sound_bank(&self, node: u32) -> bool { self.inner.is_sound_bank(node) }
 
+    /// Index banks during the cancellable scan, then export into one folder per bank.
+    pub fn export_banks(&self, nodes: Vec<u32>, dest: String, format: sound::AudioFormat) -> OutputJob {
+        OutputJob::banks(sound::BankSelection { archive: self.inner.clone(), nodes, dest: dest.into(), format })
+    }
+
     /// Prepare a cancellable bank index lookup.
     pub fn sound_bank(&self, node: u32) -> sound::BankOpen { sound::BankOpen::new(self.inner.clone(), node) }
 
@@ -441,6 +446,16 @@ impl Listing {
         Some(index as u32)
     }
 
+    /// Bank actions apply only when every selected row is an audio bank.
+    pub fn selection_is_banks(&self) -> bool {
+        self.selection.iter().all(|i| self.archive.is_sound_bank(self.nodes[i]))
+    }
+
+    /// Freeze the selected node IDs before opening a destination picker.
+    pub fn selected_nodes(&self) -> Vec<u32> {
+        self.selection.iter().map(|i| self.nodes[i]).collect()
+    }
+
     /// The archive paths of the selected rows, in listing order.
     pub fn selected_paths(&self) -> Vec<String> {
         self.selection.iter().map(|index| self.archive.path(self.nodes[index])).collect()
@@ -513,6 +528,8 @@ pub enum ExportFormat {
     Raw,
     /// Textures only, each as a full-size PNG.
     Png,
+    /// Textures as DDS with a DX10 header, other files unchanged.
+    Dds,
 }
 
 impl From<ExportFormat> for browser::ExportFormat {
@@ -520,6 +537,7 @@ impl From<ExportFormat> for browser::ExportFormat {
         match format {
             ExportFormat::Raw => browser::ExportFormat::Raw,
             ExportFormat::Png => browser::ExportFormat::Png,
+            ExportFormat::Dds => browser::ExportFormat::Dds,
         }
     }
 }

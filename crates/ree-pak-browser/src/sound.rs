@@ -248,26 +248,102 @@ impl Bank {
         }
         ids.sort_unstable_by_key(|&i| (self.entries[i as usize].offset, i));
         ids.dedup();
-        let ext = if cli.is_some() { "wav" } else { "wem" };
-        let names = ids.iter().map(|&i| {
-            let e = &self.entries[i as usize];
-            (format!("{:016X}-{i}-{}.{ext}", self.hash, e.id), e.size)
-        });
-        let outputs = Outputs::new(dest, names, &[&self.pak])?;
-        Ok((outputs, AudioExport { bank: self, ids, cli }))
+        let work = AudioExport { bank: self, ids, cli };
+        let outputs = Outputs::new(dest, work.names(), &[&work.bank.pak])?;
+        Ok((outputs, work))
     }
 }
+
 pub struct AudioExport {
     bank: Arc<Bank>,
     ids: Vec<u32>,
     cli: Option<PathBuf>,
 }
+
 impl AudioExport {
+    fn names(&self) -> impl Iterator<Item = (String, u64)> + '_ {
+        let ext = if self.cli.is_some() { "wav" } else { "wem" };
+        self.ids.iter().map(move |&i| {
+            let e = &self.bank.entries[i as usize];
+            (format!("{:016X}-{i}-{}.{ext}", self.bank.hash, e.id), e.size)
+        })
+    }
+
+    /// Index every selected bank before the single conflict scan. No directories are created until run.
+    pub fn batch(
+        archive: Arc<Archive>,
+        nodes: Vec<NodeId>,
+        dest: &Path,
+        cli: Option<PathBuf>,
+        p: &ExportProgress,
+    ) -> io::Result<(Outputs, Vec<Self>)> {
+        let mut jobs = Vec::new();
+        let mut names = Vec::new();
+        for node in nodes {
+            check(p)?;
+            let bank = Arc::new(
+                Bank::open(archive.clone(), node, p)
+                    .map_err(|e| io::Error::other(format!("{}: {e}", archive.path(node))))?,
+            );
+            if bank.entries.is_empty() {
+                continue;
+            }
+            let mut ids: Vec<_> = (0..bank.entries.len() as u32).collect();
+            ids.sort_unstable_by_key(|&i| (bank.entries[i as usize].offset, i));
+            let folder = format!("{}-{:016X}", archive.tree().get(node).name, bank.hash);
+            let folder = crate::export::paths::component(node, &folder);
+            let directory = dest.join(folder.as_ref());
+            if directory.try_exists()?
+                && (!directory.is_dir() || directory.symlink_metadata()?.file_type().is_symlink())
+            {
+                return Err(io::Error::other(format!("Invalid output folder: {folder}")));
+            }
+            let job = Self {
+                bank,
+                ids,
+                cli: cli.clone(),
+            };
+            for (name, size) in job.names() {
+                check(p)?;
+                names.push((format!("{folder}/{name}"), size));
+            }
+            jobs.push(job);
+        }
+        let inputs: std::collections::HashSet<&Path> = jobs.iter().map(|j| j.bank.pak.as_path()).collect();
+        let out = Outputs::new(dest, names, &inputs.into_iter().collect::<Vec<_>>())?;
+        Ok((out, jobs))
+    }
+
+    pub fn run_batch(jobs: &[Self], out: &Outputs, p: &ExportProgress, report: &mut ExportReport) {
+        let mut rest = &out.files[..];
+        for job in jobs {
+            if p.is_cancelled() {
+                break;
+            }
+            let (files, next) = rest.split_at(job.ids.len());
+            rest = next;
+            if files.iter().all(|f| f.skip) {
+                continue;
+            }
+            let dir = files[0].path.parent().unwrap();
+            if let Err(e) = std::fs::create_dir_all(dir) {
+                for f in files.iter().filter(|f| !f.skip) {
+                    f.record(Err(io::Error::other(e.to_string())), p, report);
+                }
+                continue;
+            }
+            job.write(files, dir, p, report);
+        }
+    }
+
     pub fn run(&self, out: &Outputs, p: &ExportProgress, report: &mut ExportReport) {
+        self.write(&out.files, &out.dest, p, report)
+    }
+    fn write(&self, files: &[crate::output::Target], dir: &Path, p: &ExportProgress, report: &mut ExportReport) {
         let mut stream = self.bank.stream();
         let report = Mutex::new(report);
         let record = |i: usize, result: io::Result<u64>| {
-            let target = &out.files[i];
+            let target = &files[i];
             if result.is_ok() {
                 p.bytes_done
                     .fetch_add(target.size, std::sync::atomic::Ordering::Relaxed);
@@ -291,16 +367,15 @@ impl AudioExport {
                             if p.is_cancelled() {
                                 continue;
                             }
-                            let target = &out.files[i];
-                            let result =
-                                tool::decode(cli, wem.path(), &out.dest, p).and_then(|wav| target.publish(wav, p));
+                            let target = &files[i];
+                            let result = tool::decode(cli, wem.path(), dir, p).and_then(|wav| target.publish(wav, p));
                             record(i, result);
                         }
                     });
                 }
             }
             for (i, &id) in self.ids.iter().enumerate() {
-                let target = &out.files[i];
+                let target = &files[i];
                 if target.skip {
                     continue;
                 }
@@ -310,7 +385,7 @@ impl AudioExport {
                 let temp = stream
                     .as_mut()
                     .map_err(|e| io::Error::other(e.to_string()))
-                    .and_then(|s| s.extract(&self.bank.entries[id as usize], &out.dest, p));
+                    .and_then(|s| s.extract(&self.bank.entries[id as usize], dir, p));
                 match temp {
                     Ok(wem) if self.cli.is_some() => {
                         if tx.send((i, wem)).is_err() {

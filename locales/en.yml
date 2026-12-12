@@ -44,6 +44,7 @@ export:
   running: "Exporting %{done} of %{total} files, %{size}"
   progress: Export progress
   cancel: Stop
+  dds: Export as DDS…
   png: Export as PNG…
   done: "Exported %{count} files (%{size})"
   cancelled: "Stopped after %{count} files (%{size})"
@@ -180,7 +181,36 @@ settings:
   clearAudioCache: Clear
   dataFolder: Data folder
   showDataFolder: Show
+model:
+  oneMesh: "1 mesh"
+  oneMaterial: "1 material"
+  reset: "Reset View"
+  options: "Preview Options"
+  textures: "Texture Quality"
+  standard: "Low"
+  high: "High"
+  background: "Background"
+  theme: "Match Theme"
+  black: "Black"
+  white: "White"
+  grid: "Ground Grid"
+  visibility: "Mesh Visibility"
+  show: "Show All"
+  hide: "Hide All"
+  other: "Ungrouped"
+  toggle: "Toggle %{name}"
+  fullScreen: Full screen
+  shownFull: Shown full screen
+  stage: Model preview
 sound:
+  menu: "Export audio"
+  select: "Select audio %{index}"
+  selectAll: "Select all audio"
+  selected: "%{count} selected"
+  selectedWav: "Export Selected as WAV…"
+  selectedWem: "Export Selected as WEM…"
+  banksWav: "Export All Audio as WAV…"
+  banksWem: "Export All Audio as WEM…"
   count: "%{count} sounds"
   export: Export…
   exportWav: Export All as WAV…

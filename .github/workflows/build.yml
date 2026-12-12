@@ -10,7 +10,6 @@ on:
   workflow_dispatch:
 
 env:
-  NSH_VERSION: v0.9.0
   CARGO_TARGET_DIR: ${{ github.workspace }}/target
   # A token that can write releases of eigeen/ree-pak-gui-update; without it that release is uploaded by hand.
   UPDATE_REPO_TOKEN: ${{ secrets.UPDATE_REPO_TOKEN }}
@@ -39,10 +38,19 @@ jobs:
             crates/legacy-bridge -> ../../target
           cache-on-failure: true
 
-      - name: Install nsh
+      - name: Install the pinned nsh nightly
+        env:
+          NSH_CHANNEL: nightly
         run: |
-          irm https://nsh.dev/install.ps1 | iex
-          Join-Path $env:LOCALAPPDATA 'nsh\bin' | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          # The nightly tag moves. Build the CLI from the same revision as the native host.
+          $meta = cargo metadata --manifest-path ext/ree-native/Cargo.toml --no-deps --format-version 1 | ConvertFrom-Json
+          $source = ($meta.packages.dependencies | Where-Object name -eq 'nsh-core').source
+          if ($source -notmatch '^git\+(https://github\.com/longbridge/nsh)\?rev=([0-9a-f]{40})$') {
+            throw "Expected a pinned nsh-core dependency, got $source"
+          }
+          cargo install --locked --git $Matches[1] --rev $Matches[2] nsh-cli
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          nsh --version
           # nsh package writes the installer with Inno Setup, which the runner image carries.
           'C:\Program Files (x86)\Inno Setup 6' | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
 

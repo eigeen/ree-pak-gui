@@ -95,3 +95,29 @@ fn png_export_writes_textures_at_full_size_and_leaves_other_files_out() {
     assert_eq!(png.dimensions(), (8, 4));
     assert!(png.as_raw().iter().all(|&b| b == 0x22));
 }
+
+#[test]
+fn dds_keeps_native_mips_and_unrelated_files() {
+    use crate::{ExportFormat, ExportOptions, ExportProgress};
+
+    let dir = tempfile::tempdir().unwrap();
+    let archive = open(
+        dir.path(),
+        &[
+            ("natives/STM/ui/logo.tex.251211553", tex(4, 2, 0x11, true)),
+            ("natives/STM/ui/notes.txt", b"note".to_vec()),
+            ("natives/STM/streaming/ui/logo.tex.251211553", tex(8, 4, 0x22, false)),
+        ],
+    );
+    let out = dir.path().join("out");
+    let options = ExportOptions { format: ExportFormat::Dds, ..ExportOptions::default() };
+    let folder = archive.resolve("natives/STM/ui").unwrap();
+    let report = archive.export([folder], &out, &options, &ExportProgress::default());
+
+    assert_eq!((report.files, report.failed_count), (2, 0));
+    assert_eq!(std::fs::read(out.join("ui/notes.txt")).unwrap(), b"note");
+    let dds = ddsfile::Dds::read(File::open(out.join("ui/logo.dds")).unwrap()).unwrap();
+    assert_eq!((dds.get_width(), dds.get_height(), dds.get_num_mipmap_levels()), (8, 4, 2));
+    assert_eq!(dds.header10.unwrap().dxgi_format as u32, 28);
+    assert_eq!(dds.data, [vec![0x22; 128], vec![0x11; 32]].concat());
+}

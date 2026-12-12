@@ -145,3 +145,32 @@ fn clear_removes_orphaned_stages_and_skips_active_files() {
     assert_eq!(cache_bytes(dir, true).unwrap(), 14);
     assert_eq!(fs::read_dir(dir).unwrap().count(), 0);
 }
+
+#[test]
+fn batch_isolates_same_named_banks_and_scans_conflicts_once() {
+    let t = tempfile::tempdir().unwrap();
+    let pak = t.path().join("batch.pak");
+    let names = ["one/same.bnk.2", "two/same.bnk.2"];
+    let mut bank = b"BKHD\0\0\0\0DIDX".to_vec();
+    for n in [12u32, 42, 0, 4] {
+        bank.extend(n.to_le_bytes());
+    }
+    bank.extend(b"DATA\x04\0\0\0WEM!");
+    write_pak(&pak, &[(names[0], &bank), (names[1], &bank)]);
+    let list = ree_pak_core::FileNameTable::from_list(names).unwrap();
+    let a = Arc::new(Archive::open(&[pak], Some(&list)).unwrap());
+    let p = ExportProgress::default();
+    let ids = names.map(|n| a.resolve(n).unwrap()).to_vec();
+    let (mut outputs, jobs) = AudioExport::batch(a, ids, t.path(), None, &p).unwrap();
+    assert_ne!(outputs.files[0].path.parent(), outputs.files[1].path.parent());
+    let first = &outputs.files[0].path;
+    fs::create_dir(first.parent().unwrap()).unwrap();
+    fs::write(first, b"keep").unwrap();
+    let conflicts = outputs.scan(&p).unwrap();
+    assert_eq!(conflicts.len(), 1);
+    let mut report = outputs.decide(&conflicts, &[0], &p).unwrap();
+    AudioExport::run_batch(&jobs, &outputs, &p, &mut report);
+    assert_eq!((report.files, report.skipped), (1, 1));
+    assert_eq!(fs::read(&outputs.files[0].path).unwrap(), b"keep");
+    assert_eq!(fs::read(&outputs.files[1].path).unwrap(), b"WEM!");
+}

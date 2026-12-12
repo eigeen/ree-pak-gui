@@ -1,6 +1,6 @@
 // A sound bank's media, one row each: a press plays it, decoded to WAV by vgmstream, which is downloaded the first time
 // it is needed. The bank's media export as WAV or as the WEM they are stored as.
-import { AudioPlayer, cleanup, List, resource, signal, Text, token, View, type ReadonlyListSource } from "nsh";
+import { AudioPlayer, cleanup, effect, List, resource, signal, Text, token, View, type ReadonlyListSource } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import { t } from "nsh/i18n";
 import { Vgmstream, type Archive, type AudioClip, type AudioEntry, type AudioFormat, type AudioPreview, type SoundBank, type VgmstreamInstall } from "ree-native";
@@ -10,6 +10,7 @@ import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/menu";
 import { Progress } from "@/components/ui/progress";
 import { Icon } from "@/lib/ui/icons";
 import { isExporting, writeOutput } from "../store";
+import { CheckBox } from "../ui/CheckBox";
 import { Pause, Play } from "../ui/glyphs";
 import { formatCount, formatSize } from "./format";
 
@@ -121,24 +122,44 @@ function Bank(props: { bank: SoundBank }) {
     }
   };
 
-  const exportAll = (format: AudioFormat) => {
-    const indices = Array.from({ length: props.bank.count }, (_, index) => index);
-    void writeOutput((dest) => props.bank.export(indices, dest, format));
+  const selected = signal(new Set<number>());
+  effect(() => {
+    void props.bank;
+    selected.set(new Set<number>());
+    stop();
+    playing.set(null);
+    waiting = null;
+  });
+  const toggleEntry = (index: number) => {
+    const next = new Set(selected());
+    if (!next.delete(index)) next.add(index);
+    selected.set(next);
+  };
+  const all = () => Array.from({ length: props.bank.count }, (_, i) => i);
+  const checked = () => selected().size > 0 && selected().size === props.bank.count;
+  const exportMedia = (format: AudioFormat) => {
+    const source = props.bank;
+    const indices = selected().size ? [...selected()] : all();
+    void writeOutput((dest) => source.export(indices, dest, format));
   };
 
   return (
     <View class="flex-1">
-      <View class="h-8 flex-row items-center gap-2 px-4">
-        <Text class="flex-1 text-xs text-muted-foreground">{t("sound.count", { count: formatCount(props.bank.count) })}</Text>
+      <View class="h-8 flex-row items-center gap-1 px-2">
+        <CheckBox label={t("sound.selectAll")} checked={checked()} partial={!checked() && selected().size > 0}
+          onPress={() => selected.set(new Set(checked() ? [] : all()))} />
+        <Text class="flex-1 text-xs text-muted-foreground">{selected().size
+          ? t("sound.selected", { count: formatCount(selected().size) })
+          : t("sound.count", { count: formatCount(props.bank.count) })}</Text>
         <Menu>
           <MenuTrigger>
-            <Button size="sm" variant="ghost" disabled={isExporting() || props.bank.count === 0}>
+            <Button size="sm" variant="ghost" accessibilityLabel={t("sound.menu")} disabled={isExporting() || props.bank.count === 0}>
               {t("sound.export")}
             </Button>
           </MenuTrigger>
-          <MenuContent>
-            <MenuItem disabled={decoder() === "missing"} onSelect={() => exportAll("wav")}>{t("sound.exportWav")}</MenuItem>
-            <MenuItem onSelect={() => exportAll("wem")}>{t("sound.exportWem")}</MenuItem>
+          <MenuContent align="end" minWidth={176}>
+            <MenuItem disabled={decoder() === "missing"} onSelect={() => exportMedia("wav")}>{selected().size ? t("sound.selectedWav") : t("sound.exportWav")}</MenuItem>
+            <MenuItem onSelect={() => exportMedia("wem")}>{selected().size ? t("sound.selectedWem") : t("sound.exportWem")}</MenuItem>
           </MenuContent>
         </Menu>
       </View>
@@ -152,20 +173,23 @@ function Bank(props: { bank: SoundBank }) {
           const active = () => playing()?.index === entry().index;
           const sounding = () => active() && playing()?.state === "playing";
           return (
-            <BaseButton
-              accessibilityLabel={t("sound.play", { index: entry().index })}
-              onPress={() => void play(entry().index)}
-              class={`mx-2 flex-row items-center gap-2 rounded-md px-2 ${active() ? "bg-hover" : "hover:bg-hover"}`}
-              style={{ height: ROW_HEIGHT }}
-            >
-              <Icon icon={sounding() ? Pause : Play} size={12} tint={token(active() ? "primary" : "muted-foreground") as string} />
-              <Text class="w-10 text-xs text-muted-foreground">{entry().index}</Text>
-              <Text class="flex-1 font-mono text-xs text-foreground">{entry().id}</Text>
-              <If when={entry().languageId}>
-                {(language) => <Text class="text-xs text-muted-foreground">{t("sound.language", { id: language() })}</Text>}
-              </If>
-              <Text class="w-16 text-end text-xs text-muted-foreground">{formatSize(entry().size)}</Text>
-            </BaseButton>
+            <View class="mx-2 flex-row items-center gap-1" style={{ height: ROW_HEIGHT }}>
+              <CheckBox label={t("sound.select", { index: entry().index })} checked={selected().has(entry().index)} onPress={() => toggleEntry(entry().index)} />
+              <BaseButton
+                accessibilityLabel={t("sound.play", { index: entry().index })}
+                onPress={() => void play(entry().index)}
+                class={`flex-1 flex-row items-center gap-2 rounded-md px-1 ${active() ? "bg-hover" : "hover:bg-hover"}`}
+                style={{ height: ROW_HEIGHT }}
+              >
+                <Icon icon={sounding() ? Pause : Play} size={12} tint={token(active() ? "primary" : "muted-foreground") as string} />
+                <Text class="w-10 text-xs text-muted-foreground">{entry().index}</Text>
+                <Text class="flex-1 font-mono text-xs text-foreground">{entry().id}</Text>
+                <If when={entry().languageId}>
+                  {(language) => <Text class="text-xs text-muted-foreground">{t("sound.language", { id: language() })}</Text>}
+                </If>
+                <Text class="w-16 text-end text-xs text-muted-foreground">{formatSize(entry().size)}</Text>
+              </BaseButton>
+            </View>
           );
         }}
       </List>

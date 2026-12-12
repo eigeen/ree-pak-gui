@@ -4,6 +4,8 @@ use re_tex::tex::{Tex, TexHeader};
 
 use crate::{Archive, ArchiveError, NodeId};
 
+mod dds;
+
 #[cfg(test)]
 mod tests;
 

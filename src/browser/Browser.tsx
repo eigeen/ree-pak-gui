@@ -55,6 +55,7 @@ import { loadListings } from "./listing";
 import { PakList } from "./PakList";
 import { ThumbnailGrid } from "./ThumbnailGrid";
 import { Viewer } from "./Viewer";
+import { ModelStage, modelStage } from "./ModelView";
 import { archiveTitle, formatCount, isSingular } from "./format";
 
 /** Where the listing is, always in view: every folder from the archive down, each a press away (the middle ones
@@ -368,6 +369,7 @@ export function Browser() {
       <If when={viewerState()}>
         <Viewer />
       </If>
+      <If when={modelStage()}>{(session) => <ModelStage session={session()} />}</If>
     </View>
   );
 }

@@ -1,11 +1,12 @@
 // The ways to export the selection, as menu rows with their shortcuts: from the selected items (each lands at the
-// folder's top), with their full archive paths, or its textures as PNG images. The toolbar's export menu and a row's
+// folder's top), with their full archive paths, or its textures as PNG or DDS images. The toolbar's export menu and a row's
 // context menu share them.
 import { platform, Text, View } from "nsh";
 import { t } from "nsh/i18n";
 
 import { MenuItem, MenuShortcut } from "@/components/ui/menu";
-import { exportSelection, isExporting, selectionHasTextures } from "../store";
+import { Vgmstream } from "ree-native";
+import { exportBanks, selectionIsBanks, exportSelection, isExporting, selectionHasTextures } from "../store";
 
 /** A shortcut as the platform writes it: `Ctrl+Shift+E`, or `⇧⌘E` on a Mac. */
 export function shortcutLabel(key: string, shift = false) {
@@ -25,6 +26,11 @@ export function ExportItems() {
       />
       <If when={selectionHasTextures()}>
         <ShortcutItem label={t("export.png")} disabled={isExporting()} onSelect={() => void exportSelection("selection", "png")} />
+        <ShortcutItem label={t("export.dds")} disabled={isExporting()} onSelect={() => void exportSelection("selection", "dds")} />
+      </If>
+      <If when={selectionIsBanks()}>
+        <ShortcutItem label={t("sound.banksWav")} disabled={isExporting() || Vgmstream.status() === "missing"} onSelect={() => void exportBanks("wav")} />
+        <ShortcutItem label={t("sound.banksWem")} disabled={isExporting()} onSelect={() => void exportBanks("wem")} />
       </If>
     </>
   );

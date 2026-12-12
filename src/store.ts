@@ -5,6 +5,7 @@ import { batch, Clipboard, signal, Storage } from "nsh";
 import {
   Archive,
   Desktop,
+  type AudioFormat,
   type ExportConflict,
   type ExportFormat,
   type ExportLayout,
@@ -501,6 +502,19 @@ export const isExporting = () => {
 const EXPORT_FOLDER_KEY = "exportFolder";
 /** Hears the conflict dialog's answer: the conflicts to leave as they are, or `null` to stop. */
 let answerConflicts: ((skip: number[] | null) => void) | null = null;
+
+export function selectionIsBanks() {
+  selectionRevision();
+  return selectedCount() > 0 && listing()?.selectionIsBanks();
+}
+
+export async function exportBanks(format: AudioFormat) {
+  const current = listing();
+  const source = archive();
+  if (!source || !current || !selectionIsBanks() || isExporting()) return;
+  const nodes = current.selectedNodes();
+  await writeOutput(async (dest) => source.exportBanks(nodes, dest, format));
+}
 
 /** Exports what is selected now: the selection is frozen before asking where to. */
 export async function exportSelection(layout: ExportLayout = "selection", format: ExportFormat = "raw") {

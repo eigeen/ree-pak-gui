@@ -18,6 +18,7 @@ struct Camera {
     up: vec4f,
     back: vec4f,
     projection: vec4f,
+    floor_grid: vec4f,
 }
 @group(0) @binding(0) var<uniform> camera: Camera;
 @group(0) @binding(1) var albedo: texture_2d<f32>;
@@ -27,12 +28,26 @@ struct Vertex {
     @location(0) normal: vec3f,
     @location(1) uv: vec2f,
 }
-@vertex fn vertex(@location(0) pos: vec3f, @location(1) normal: vec3f, @location(2) uv: vec2f) -> Vertex {
+fn project(pos:vec3f)->vec4f {
     let rel = pos - camera.center_distance.xyz;
     let depth = camera.center_distance.w - dot(rel,camera.back.xyz);
     let p = camera.projection;
-    return Vertex(vec4f(dot(rel,camera.right.xyz)*p.x,dot(rel,camera.up.xyz)*p.y,
-                        (depth-p.z)*p.w/(p.w-p.z),depth),normal,uv);
+    return vec4f(dot(rel,camera.right.xyz)*p.x,dot(rel,camera.up.xyz)*p.y,
+                        (depth-p.z)*p.w/(p.w-p.z),depth);
+}
+@vertex fn vertex(@location(0) pos: vec3f, @location(1) normal: vec3f, @location(2) uv: vec2f) -> Vertex {
+    return Vertex(project(pos),normal,uv);
+}
+// Two sets of 21 ground lines, spanning the model at its minimum Y.
+@vertex fn grid_vertex(@builtin(vertex_index) i:u32)->@builtin(position) vec4f {
+    let a = f32(i / 2u % 21u) - 10.;
+    let b = select(-10., 10., i % 2u == 1u);
+    let xz = select(vec2f(a,b),vec2f(b,a), i >= 42u) * camera.floor_grid.x;
+    let center = camera.center_distance.xyz;
+    return project(vec3f(center.x+xz.x, camera.floor_grid.y, center.z+xz.y));
+}
+@fragment fn grid_color()->@location(0) vec4f {
+    return vec4f(0.5,0.5,0.5,0.38);
 }
 @fragment fn fragment(in: Vertex) -> @location(0) vec4f {
     let n = in.normal * inverseSqrt(max(dot(in.normal,in.normal),0.00001));
@@ -81,43 +96,69 @@ struct View {
     layout: w::PipelineLayout,
     body: w::RenderPipeline,
     outline: w::RenderPipeline,
+    grid: w::RenderPipeline,
     camera: w::Buffer,
     images: Vec<w::BindGroup>,
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Layer {
+    Body,
+    Outline,
+    Grid,
+}
+const LAYERS: [Layer; 3] = [Layer::Body, Layer::Outline, Layer::Grid];
 fn pipeline(
     device: &w::Device,
     format: w::TextureFormat,
     layout: &w::PipelineLayout,
-    outline: bool,
+    layer: Layer,
 ) -> w::RenderPipeline {
+    let grid = layer == Layer::Grid;
     let module = device.create_shader_module(w::ShaderModuleDescriptor {
         label: Some("REE mesh"),
         source: w::ShaderSource::Wgsl(SHADER.into()),
     });
+    let attrs = w::vertex_attr_array![0=>Float32x3,1=>Float32x3,2=>Float32x2];
+    let buffers = [Some(w::VertexBufferLayout {
+        array_stride: 32,
+        step_mode: w::VertexStepMode::Vertex,
+        attributes: &attrs,
+    })];
     device.create_render_pipeline(&w::RenderPipelineDescriptor {
         label: Some("REE mesh"),
         layout: Some(layout),
         vertex: w::VertexState {
             module: &module,
-            entry_point: Some("vertex"),
+            entry_point: Some(if grid { "grid_vertex" } else { "vertex" }),
             compilation_options: Default::default(),
-            buffers: &[w::VertexBufferLayout {
-                array_stride: 32,
-                step_mode: w::VertexStepMode::Vertex,
-                attributes: &w::vertex_attr_array![0=>Float32x3,1=>Float32x3,2=>Float32x2],
-            }],
+            buffers: if grid { &[] } else { &buffers },
         },
         fragment: Some(w::FragmentState {
             module: &module,
-            entry_point: Some(if outline { "outline" } else { "fragment" }),
+            entry_point: Some(match layer {
+                Layer::Grid => "grid_color",
+                Layer::Outline => "outline",
+                Layer::Body => "fragment",
+            }),
             compilation_options: Default::default(),
-            targets: &[Some(format.into())],
+            targets: &[Some(w::ColorTargetState {
+                format,
+                blend: grid.then_some(w::BlendState::ALPHA_BLENDING),
+                write_mask: w::ColorWrites::ALL,
+            })],
         }),
-        primitive: Default::default(),
+        primitive: w::PrimitiveState {
+            topology: if grid {
+                w::PrimitiveTopology::LineList
+            } else {
+                w::PrimitiveTopology::TriangleList
+            },
+            ..Default::default()
+        },
         depth_stencil: Some(w::DepthStencilState {
             format: DEPTH,
-            depth_write_enabled: Some(!outline),
+            depth_write_enabled: Some(layer == Layer::Body),
             depth_compare: Some(w::CompareFunction::Less),
             stencil: Default::default(),
             bias: Default::default(),
@@ -197,7 +238,7 @@ impl View {
         });
         let camera = device.create_buffer(&w::BufferDescriptor {
             label: None,
-            size: 80,
+            size: 96,
             usage: w::BufferUsages::UNIFORM | w::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -238,13 +279,14 @@ impl View {
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        let [body, outline] = [false, true].map(|o| pipeline(device, format, &layout, o));
+        let [body, outline, grid] = LAYERS.map(|o| pipeline(device, format, &layout, o));
         Self {
             gpu,
             format,
             layout,
             body,
             outline,
+            grid,
             camera,
             images,
         }
@@ -341,6 +383,7 @@ pub(crate) struct Renderer {
     pending: bool,
     hidden: HashSet<u32>,
     background: w::Color,
+    grid: bool,
     yaw: f32,
     pitch: f32,
     distance: f32,
@@ -379,6 +422,7 @@ impl GpuRenderer for Renderer {
                     self.pending = key != 0
                 }
             }
+            "grid" => self.grid = v.as_bool().unwrap_or(false),
             "hidden" => {
                 self.hidden = v
                     .as_array()
@@ -431,7 +475,7 @@ impl GpuRenderer for Renderer {
             && view.format != f.format()
         {
             view.format = f.format();
-            [view.body, view.outline] = [false, true].map(|o| pipeline(f.device(), view.format, &view.layout, o));
+            [view.body, view.outline, view.grid] = LAYERS.map(|o| pipeline(f.device(), view.format, &view.layout, o));
         }
         if self.depth.as_ref().is_none_or(|(x, y, _)| (*x, *y) != (width, height)) {
             self.depth = Some((
@@ -456,6 +500,7 @@ impl GpuRenderer for Renderer {
                 [-sy * sp, cp, -cy * sp, 0.],
                 [sy * cp, sp, cy * cp, 0.],
                 [focal * height as f32 / width as f32, focal, radius * 0.001, far],
+                [radius * 0.14, b.min[1] as f32, 0., 0.],
             ];
             f.queue().write_buffer(&m.camera, 0, bytemuck::cast_slice(&data));
         }
@@ -481,6 +526,13 @@ impl GpuRenderer for Renderer {
             ..Default::default()
         });
         if let Some(m) = &self.model {
+            if self.grid
+                && let Some(group) = m.images.first()
+            {
+                pass.set_pipeline(&m.grid);
+                pass.set_bind_group(0, group, &[]);
+                pass.draw(0..84, 0..1);
+            }
             for (outline, pipeline) in [(true, &m.outline), (false, &m.body)] {
                 pass.set_pipeline(pipeline);
                 for (i, d) in m.gpu.draws.iter().enumerate() {
@@ -532,6 +584,7 @@ fn offscreen_pipeline() {
     };
     for format in [w::TextureFormat::Rgba8Unorm, w::TextureFormat::Bgra8Unorm] {
         for size in [64, 96] {
+            renderer.set_prop("grid", Some(&json!(size == 96)));
             let target = surface(&device, size, 64, format, w::TextureUsages::RENDER_ATTACHMENT)
                 .create_view(&Default::default());
             let mut encoder = device.create_command_encoder(&Default::default());

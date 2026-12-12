@@ -114,7 +114,7 @@ impl SoundBank {
             let (outputs, work) = bank
                 .export(indices, std::path::Path::new(&dest), cli)
                 .map_err(|e| e.to_string())?;
-            Ok(OutputJob::new(outputs, jobs::Work::Audio(work)))
+            Ok(OutputJob::new(outputs, jobs::Work::Audio(vec![work])))
         })
         .await
         .map_err(|e| e.to_string())?
@@ -261,5 +261,26 @@ impl VgmstreamInstall {
             return Ok(false);
         }
         result.map(|_| true)
+    }
+}
+
+pub(super) struct BankSelection {
+    pub archive: Arc<browser::Archive>,
+    pub nodes: Vec<u32>,
+    pub dest: PathBuf,
+    pub format: AudioFormat,
+}
+impl BankSelection {
+    pub(super) async fn prepare(
+        self,
+        p: Arc<browser::ExportProgress>,
+    ) -> Result<(browser::output::Outputs, jobs::Work), String> {
+        let cli = matches!(self.format, AudioFormat::Wav).then(cli).transpose()?;
+        let (outputs, jobs) =
+            blocking(move || browser::sound::AudioExport::batch(self.archive, self.nodes, &self.dest, cli, &p))
+                .await
+                .map_err(|e| e.to_string())?
+                .map_err(|e| e.to_string())?;
+        Ok((outputs, jobs::Work::Audio(jobs)))
     }
 }

@@ -169,20 +169,30 @@ impl RepackPlan {
 }
 
 pub(super) enum Work {
-    Audio(browser::sound::AudioExport),
+    Audio(Vec<browser::sound::AudioExport>),
     Pack(Pack),
 }
 #[class]
 /// A single write of frozen outputs. Scan before run.
 pub struct OutputJob {
     work: Option<(Outputs, Work)>,
+    banks: Option<super::sound::BankSelection>,
     found: Option<Vec<browser::ExportConflict>>,
     progress: Arc<browser::ExportProgress>,
 }
 impl OutputJob {
+    pub(super) fn banks(selection: super::sound::BankSelection) -> Self {
+        Self {
+            banks: Some(selection),
+            work: None,
+            found: None,
+            progress: Arc::default(),
+        }
+    }
     pub(super) fn new(outputs: Outputs, work: Work) -> Self {
         Self {
             work: Some((outputs, work)),
+            banks: None,
             found: None,
             progress: Arc::default(),
         }
@@ -204,7 +214,16 @@ impl OutputJob {
     }
     /// Find existing destinations. Returns null on cancellation.
     pub async fn scan(this: Instance<Self>) -> Result<Option<u32>, String> {
-        let (work, p) = this.with_mut(|s| (s.work.take(), s.progress.clone()));
+        let (work, banks, p) = this.with_mut(|s| (s.work.take(), s.banks.take(), s.progress.clone()));
+        let work = if let Some(selection) = banks {
+            let result = selection.prepare(p.clone()).await;
+            if p.is_cancelled() {
+                return Ok(None);
+            }
+            Some(result?)
+        } else {
+            work
+        };
         let work = work.ok_or("Job busy or finished")?;
         let (work, result) = blocking(move || {
             let result = work.0.scan(&p);
@@ -262,7 +281,7 @@ impl OutputJob {
         let task = blocking(move || {
             let mut report = outputs.decide(&found, &skip, &p).map_err(|e| e.to_string())?;
             match work {
-                Work::Audio(audio) => audio.run(&outputs, &p, &mut report),
+                Work::Audio(audio) => browser::sound::AudioExport::run_batch(&audio, &outputs, &p, &mut report),
                 Work::Pack(pack) => pack.run(&outputs, &p, &mut report),
             }
             Ok(ExportSummary {

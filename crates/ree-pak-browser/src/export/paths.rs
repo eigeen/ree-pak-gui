@@ -6,7 +6,7 @@ use crate::tree::NodeId;
 const MAX_COMPONENT_UNITS: usize = 255;
 
 /// Maps components Windows cannot use as written.
-pub(super) fn component(id: NodeId, name: &str) -> Cow<'_, str> {
+pub(crate) fn component(id: NodeId, name: &str) -> Cow<'_, str> {
     if name.is_empty() {
         return Cow::Borrowed("~E");
     }

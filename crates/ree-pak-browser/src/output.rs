@@ -1,4 +1,4 @@
-//! Frozen, flat outputs shared by the packer and sound banks.
+//! Frozen outputs shared by the packer and sound banks.
 use crate::{ExportConflict, ExportFailure, ExportProgress, ExportReport};
 use std::{
     fs,
@@ -28,7 +28,7 @@ pub fn check(p: &ExportProgress) -> io::Result<()> {
 }
 
 impl Outputs {
-    /// The picker supplies an existing directory. Names are single components built by Rust.
+    /// The picker supplies an existing directory. Relative names are built by Rust from safe components.
     pub fn new(dest: &Path, names: impl IntoIterator<Item = (String, u64)>, inputs: &[&Path]) -> io::Result<Self> {
         // Keep Win32 paths usable by external decoders that reject verbatim paths.
         let dest = std::path::absolute(dest)?;

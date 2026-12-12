@@ -44,6 +44,7 @@ export:
   running: "正在导出 %{done} / %{total} 个文件，%{size}"
   progress: 导出进度
   cancel: 停止
+  dds: 导出为 DDS…
   png: 导出为 PNG…
   done: "已导出 %{count} 个文件（%{size}）"
   cancelled: "已停止，导出了 %{count} 个文件（%{size}）"
@@ -180,7 +181,36 @@ settings:
   clearAudioCache: 清除
   dataFolder: 数据文件夹
   showDataFolder: 显示
+model:
+  oneMesh: "1 个网格"
+  oneMaterial: "1 个材质"
+  reset: "重置视角"
+  options: "预览选项"
+  textures: "贴图清晰度"
+  standard: "低清"
+  high: "高清"
+  background: "背景"
+  theme: "跟随主题"
+  black: "黑色"
+  white: "白色"
+  grid: "地面网格"
+  visibility: "网格显隐"
+  show: "全部显示"
+  hide: "全部隐藏"
+  other: "未分组"
+  toggle: "切换 %{name}"
+  fullScreen: 全屏预览
+  shownFull: 正在全屏预览
+  stage: 模型预览
 sound:
+  menu: "导出音频"
+  select: "选择第 %{index} 条音频"
+  selectAll: "全选音频"
+  selected: "已选 %{count} 条"
+  selectedWav: "选中项导出为 WAV…"
+  selectedWem: "选中项导出为 WEM…"
+  banksWav: "导出所有音频为 WAV…"
+  banksWem: "导出所有音频为 WEM…"
   count: "%{count} 条音频"
   export: 导出…
   exportWav: 全部导出为 WAV…

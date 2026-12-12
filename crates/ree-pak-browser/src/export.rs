@@ -1,6 +1,6 @@
 //! Exports selected archive nodes using compact jobs and a fixed number of streaming workers.
 
-mod paths;
+pub(crate) mod paths;
 
 use std::borrow::Cow;
 use std::fs;
@@ -20,8 +20,8 @@ use crate::tree::{NodeId, NodeKind};
 const BUFFER_SIZE: usize = 1 << 20;
 const MAX_WORKERS: usize = 8;
 const FAILURE_SAMPLES: usize = 20;
-/// Workers converting to PNG: each holds a decoded texture, up to 4096 × 4096 RGBA (64 MiB).
-const MAX_PNG_WORKERS: usize = 4;
+/// Limit concurrent texture buffers. A single 4096 × 4096 PNG conversion needs 64 MiB of RGBA.
+const MAX_TEXTURE_WORKERS: usize = 4;
 
 /// Counters and cancellation shared by the export and its caller.
 #[derive(Debug, Default)]
@@ -64,6 +64,8 @@ pub enum ExportFormat {
     Raw,
     /// Textures only, each as a PNG of its full-size image (`name.png`); other files are left out.
     Png,
+    /// Preserve DXGI texture data and copy other files unchanged.
+    Dds,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -215,7 +217,7 @@ impl Archive {
 
         let next = AtomicUsize::new(0);
         let failures = Mutex::new(failures);
-        let most = if options.format == ExportFormat::Png { MAX_PNG_WORKERS } else { MAX_WORKERS };
+        let most = if options.format != ExportFormat::Raw { MAX_TEXTURE_WORKERS } else { MAX_WORKERS };
         let workers = std::thread::available_parallelism().map_or(1, |n| n.get()).min(most).min(plan.jobs.len());
         std::thread::scope(|scope| {
             for _ in 0..workers {
@@ -228,9 +230,9 @@ impl Archive {
                         let mut target = dest.join(directory);
                         target.push(output_name(job.node, &node.name, options.format).as_ref());
                         let replace = options.replace.contains(&job.node);
-                        let written = match options.format {
+                        let written = match options.format.for_name(&node.name) {
                             ExportFormat::Raw => self.write_file(job.node, &target, replace, &mut buffer, progress),
-                            ExportFormat::Png => self.write_png(job.node, &target, replace, progress),
+                            format => self.write_texture(job.node, &target, replace, format, progress),
                         };
                         match written {
                             Ok(Some(bytes)) => {
@@ -355,7 +357,7 @@ impl Archive {
                     plan.jobs.push(Job { offset, pak, node: id, directory });
                     plan.bytes += size;
                     // The destination's top takes picks from any folder (a search's, an outline's), which may share a name.
-                    if directory == 0 || options.format == ExportFormat::Png || paths::can_alias(&node.name) {
+                    if directory == 0 || options.format != ExportFormat::Raw || paths::can_alias(&node.name) {
                         plan.alias_directories.insert(directory);
                     }
                 }
@@ -475,22 +477,25 @@ impl Archive {
         write_checked(&mut reader, target, replace, expected, buffer, progress)
     }
 
-    /// Writes texture `id` at full size, from its streamed copy when that holds the full size, as a PNG.
-    fn write_png(&self, id: NodeId, target: &Path, replace: bool, progress: &ExportProgress) -> io::Result<Option<u64>> {
+    fn write_texture(&self, id: NodeId, target: &Path, replace: bool, format: ExportFormat, progress: &ExportProgress) -> io::Result<Option<u64>> {
         use image::ImageEncoder;
 
         if progress.is_cancelled() {
             return Ok(None);
         }
-        let texture = self.texture(id, u32::MAX).map_err(io::Error::other)?;
-        if progress.is_cancelled() {
-            return Ok(None);
-        }
         let mut temp = Builder::new().prefix(".ree-pak-").tempfile_in(target.parent().expect("export target parent"))?;
         let mut out = io::BufWriter::new(temp.as_file_mut());
-        image::codecs::png::PngEncoder::new(&mut out)
-            .write_image(&texture.rgba, texture.pixel_width, texture.pixel_height, image::ExtendedColorType::Rgba8)
-            .map_err(io::Error::other)?;
+        if format == ExportFormat::Dds {
+            self.write_dds(id, &mut out, progress)?;
+        } else {
+            let texture = self.texture(id, u32::MAX).map_err(io::Error::other)?;
+            if progress.is_cancelled() {
+                return Ok(None);
+            }
+            image::codecs::png::PngEncoder::new(&mut out)
+                .write_image(&texture.rgba, texture.pixel_width, texture.pixel_height, image::ExtendedColorType::Rgba8)
+                .map_err(io::Error::other)?;
+        }
         out.flush()?;
         drop(out);
         progress.bytes_done.fetch_add(self.tree().get(id).size(), Ordering::Relaxed);
@@ -512,19 +517,26 @@ pub(crate) fn persist(temp: tempfile::NamedTempFile, target: &Path, replace: boo
     Ok(())
 }
 
+impl ExportFormat {
+    fn for_name(self, name: &str) -> Self {
+        if self == Self::Dds && !is_texture_name(name) { Self::Raw } else { self }
+    }
+}
+
 /// The name file `id` is written under.
 fn output_name(id: NodeId, name: &str, format: ExportFormat) -> Cow<'_, str> {
-    match format {
+    match format.for_name(name) {
         ExportFormat::Raw => paths::component(id, name),
-        ExportFormat::Png => Cow::Owned(paths::component(id, &png_name(name)).into_owned()),
+        ExportFormat::Png => Cow::Owned(paths::component(id, &texture_name(name, "png")).into_owned()),
+        ExportFormat::Dds => Cow::Owned(paths::component(id, &texture_name(name, "dds")).into_owned()),
     }
 }
 
 /// `logo.tex.251211553` as `logo.png`.
-fn png_name(name: &str) -> String {
+fn texture_name(name: &str, extension: &str) -> String {
     let parts: Vec<&str> = name.split('.').collect();
     let stem = parts.iter().rposition(|part| part.eq_ignore_ascii_case("tex")).map_or(name.len(), |tex| parts[..tex].join(".").len());
-    format!("{}.png", &name[..stem])
+    format!("{}.{extension}", &name[..stem])
 }
 
 fn name_collision() -> io::Error {
