@@ -7,8 +7,7 @@ import type { Archive, FileDetails, FolderDetails, Preview } from "ree-native";
 import { File, Folder, Icon } from "@/lib/ui/icons";
 import { Segmented } from "../ui/segmented";
 import { currentArchive, currentFolder, inspectedNode, selectionSize } from "../store";
-import { archiveTitle } from "./FolderTree";
-import { formatCount, formatSize } from "./format";
+import { archiveTitle, formatCount, formatSize } from "./format";
 
 /** Decompressed bytes read for a preview: enough to recognize and read the start of a file, quick for any size. */
 const PREVIEW_BYTES = 64 * 1024;
@@ -80,9 +79,9 @@ function Properties(props: { rows: [string, string | null][] }) {
       <Each of={props.rows.filter(([, value]) => value != null)}>
         {(row) => (
           <View class="flex-row gap-3">
-            <Text class="w-16 text-xs text-muted-foreground">{row()[0]}</Text>
+            <Text class="w-16 text-[13px] text-muted-foreground">{row()[0]}</Text>
             <View selectable class="flex-1">
-              <Text class="text-xs text-foreground">{row()[1]}</Text>
+              <Text class="text-[13px] text-foreground">{row()[1]}</Text>
             </View>
           </View>
         )}
@@ -156,7 +155,7 @@ function Section(props: { title: string; children?: JSX.Element; trailing?: JSX.
   return (
     <>
       <View class="h-8 flex-row items-center gap-2 border-t border-border px-4">
-        <Text class="flex-1 text-xs font-medium text-muted-foreground">{props.title}</Text>
+        <Text class="flex-1 text-[13px] font-medium text-muted-foreground">{props.title}</Text>
         {props.trailing}
       </View>
       {props.children}
@@ -201,7 +200,7 @@ function PreviewPane(props: { preview: Preview | undefined; error: string | null
       />
       <Scroll class="flex-1" contentClass="px-4 pb-4">
         <View selectable>
-          <Text class={status() ? "text-xs text-muted-foreground" : `font-mono text-foreground ${showing() === "hex" ? "text-[11px]" : "text-xs"}`}>{body()}</Text>
+          <Text class={status() ? "text-[13px] text-muted-foreground" : `font-mono text-foreground ${showing() === "hex" ? "text-[11px]" : "text-xs"}`}>{body()}</Text>
         </View>
       </Scroll>
     </View>

@@ -1,3 +1,5 @@
+import type { Archive } from "ree-native";
+
 const units = ["B", "KB", "MB", "GB", "TB"];
 
 /** `1536` → `1.5 KB`. */
@@ -16,7 +18,20 @@ export function formatCount(count: number): string {
   return new Intl.NumberFormat().format(count);
 }
 
+/** Milliseconds since 1970 → `2026-12-12 14:05`, in local time. */
+export function formatTime(ms: number): string {
+  const date = new Date(ms);
+  const two = (n: number) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())} ${two(date.getHours())}:${two(date.getMinutes())}`;
+}
+
 /** Picks between `*.one` and `*.other` keys; each locale words its own `one` (the runtime has no `Intl.PluralRules`). */
 export function isSingular(count: number): boolean {
   return count === 1;
+}
+
+/** The folder the first pak sits in (`Dragons Dogma 2`): what the archive is called. */
+export function archiveTitle(archive: Archive): string {
+  const parts = (archive.paks[0] ?? "").split(/[\\/]/);
+  return parts.at(-2) ?? parts.at(-1) ?? "";
 }

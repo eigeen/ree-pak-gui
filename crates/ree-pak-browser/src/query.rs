@@ -37,6 +37,8 @@ pub struct QueryFilter {
 pub struct Query {
     source: QuerySource,
     filter: QueryFilter,
+    /// Folders a folder listing shows opened in place, their contents under them (an outline). Sorted.
+    expanded: Vec<NodeId>,
 }
 
 impl Query {
@@ -46,20 +48,26 @@ impl Query {
         filter.kinds.dedup();
         filter.paks.sort_unstable();
         filter.paks.dedup();
-        Self { source, filter }
+        Self { source, filter, expanded: Vec::new() }
+    }
+
+    /// Opens `folders` in place in a folder listing; flat listings have no outline and ignore them.
+    pub fn with_expanded(mut self, mut folders: Vec<NodeId>) -> Self {
+        folders.sort_unstable();
+        folders.dedup();
+        self.expanded = folders;
+        self
     }
 
     pub fn flat(&self) -> bool {
         !matches!(self.source, QuerySource::Folder(_))
     }
 
-    /// Keeps the selected node IDs and anchor only for the same query.
-    pub fn selection(&self, nodes: &[NodeId], previous: Option<(&Query, &[NodeId], &Selection)>) -> Selection {
-        match previous {
-            Some((query, before, selection)) if query == self => selection.reordered(before, nodes),
-            _ => Selection::new(nodes.len()),
-        }
+    /// Whether `folder` is opened in place in this listing.
+    pub fn is_expanded(&self, folder: NodeId) -> bool {
+        self.expanded.binary_search(&folder).is_ok()
     }
+
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -77,6 +85,8 @@ pub struct PakCount {
 #[derive(Debug, Default)]
 pub struct QueryResult {
     pub nodes: Vec<NodeId>,
+    /// For a folder listing, how deep each row is in the outline (0 for the folder's own items); empty when flat.
+    pub depths: Vec<u16>,
     pub kind_counts: Vec<KindCount>,
     pub pak_counts: Vec<PakCount>,
 }
@@ -85,25 +95,30 @@ impl Archive {
     pub fn query(&self, query: &Query, sort: SortKey, descending: bool) -> Result<QueryResult, regex::Error> {
         let tree = self.tree();
         let mut nodes = Vec::new();
+        let mut depths = Vec::new();
         let mut kinds = FxHashMap::<&str, u64>::default();
         let mut paks = vec![0; self.paks().len()];
-        let mut visit = |id| {
+        // Counts a file of the source and says whether the filter lets it through; folders always pass.
+        let mut keep = |id: NodeId| {
             let node = tree.get(id);
-            if let NodeKind::File { slot, .. } = node.kind {
-                let kind = file_kind(&node.name);
-                *kinds.entry(kind).or_default() += 1;
-                paks[slot.pak as usize] += 1;
-                if (!query.filter.kinds.is_empty() && query.filter.kinds.binary_search_by(|k| k.as_str().cmp(kind)).is_err())
-                    || (!query.filter.paks.is_empty() && query.filter.paks.binary_search(&slot.pak).is_err())
-                {
-                    return;
-                }
+            let NodeKind::File { slot, .. } = node.kind else { return true };
+            let kind = file_kind(&node.name);
+            *kinds.entry(kind).or_default() += 1;
+            paks[slot.pak as usize] += 1;
+            (query.filter.kinds.is_empty() || query.filter.kinds.binary_search_by(|k| k.as_str().cmp(kind)).is_ok())
+                && (query.filter.paks.is_empty() || query.filter.paks.binary_search(&slot.pak).is_ok())
+        };
+        let mut visit = |id| {
+            if keep(id) {
+                nodes.push(id);
             }
-            nodes.push(id);
         };
 
         match &query.source {
-            QuerySource::Folder(dir) => tree.children(*dir).iter().copied().for_each(&mut visit),
+            QuerySource::Folder(dir) => {
+                self.outline(query, *dir, 0, sort, descending, &mut keep, &mut nodes, &mut depths);
+                return Ok(QueryResult { nodes, depths, ..counts(kinds, paks) });
+            }
             QuerySource::Pak(pak) => {
                 for (id, node) in tree.nodes.iter().enumerate() {
                     if node.slot().is_some_and(|slot| slot.pak == *pak) {
@@ -133,25 +148,77 @@ impl Archive {
             QuerySource::Search(_) => {}
         }
 
-        let mut kind_counts: Vec<_> = kinds
-            .into_iter()
-            .map(|(kind, count)| KindCount {
-                kind: kind.to_owned(),
-                count,
-            })
-            .collect();
-        kind_counts.sort_unstable_by(|a, b| b.count.cmp(&a.count).then_with(|| a.kind.cmp(&b.kind)));
-        let mut pak_counts: Vec<_> = paks
-            .into_iter()
-            .enumerate()
-            .filter(|&(_, count)| count != 0)
-            .map(|(pak, count)| PakCount { pak: pak as u32, count })
-            .collect();
-        pak_counts.sort_unstable_by(|a, b| b.count.cmp(&a.count).then(a.pak.cmp(&b.pak)));
         Ok(QueryResult {
             nodes: tree.sorted_nodes(&nodes, sort, descending),
-            kind_counts,
-            pak_counts,
+            ..counts(kinds, paks)
         })
     }
+
+    /// Carries a listing's selection and anchor over to the next one of the same source and filter (a re-sort, a
+    /// folder opened or closed in place); another source or filter starts with nothing selected. What a folder closed
+    /// in place hides passes to that folder, as Finder selects a folder closed around its selected items.
+    pub fn carry_selection(&self, query: &Query, nodes: &[NodeId], previous: Option<(&Query, &[NodeId], &Selection)>) -> Selection {
+        let Some((before_query, before, selection)) = previous else { return Selection::new(nodes.len()) };
+        if before_query.source != query.source || before_query.filter != query.filter {
+            return Selection::new(nodes.len());
+        }
+        let closed: Vec<NodeId> = before_query.expanded.iter().copied().filter(|&n| !query.is_expanded(n)).collect();
+        if closed.is_empty() {
+            return selection.reordered(before, nodes);
+        }
+        // A selected row (or the anchor) under a closed folder stands for the outermost such folder.
+        let mut shown = before.to_vec();
+        for row in selection.iter().chain(selection.anchor()) {
+            let ancestors = std::iter::successors(self.parent(before[row]), |&dir| self.parent(dir));
+            if let Some(folder) = ancestors.filter(|dir| closed.contains(dir)).last() {
+                shown[row] = folder;
+            }
+        }
+        selection.reordered(&shown, nodes)
+    }
+
+    /// Lists `dir`'s items in order, each opened folder's items right under it one level deeper, as Finder's list
+    /// view shows a folder opened in place. Each level is sorted on its own, folders first.
+    #[allow(clippy::too_many_arguments)]
+    fn outline(
+        &self,
+        query: &Query,
+        dir: NodeId,
+        depth: u16,
+        sort: SortKey,
+        descending: bool,
+        keep: &mut impl FnMut(NodeId) -> bool,
+        nodes: &mut Vec<NodeId>,
+        depths: &mut Vec<u16>,
+    ) {
+        let tree = self.tree();
+        let level: Vec<NodeId> = tree.children(dir).iter().copied().filter(|&id| keep(id)).collect();
+        for id in tree.sorted_nodes(&level, sort, descending) {
+            nodes.push(id);
+            depths.push(depth);
+            if query.is_expanded(id) && tree.get(id).is_dir() {
+                self.outline(query, id, depth + 1, sort, descending, keep, nodes, depths);
+            }
+        }
+    }
+}
+
+/// The kinds and paks a source's files come in, most frequent first; the listing's nodes are filled in by the caller.
+fn counts(kinds: FxHashMap<&str, u64>, paks: Vec<u64>) -> QueryResult {
+    let mut kind_counts: Vec<_> = kinds
+        .into_iter()
+        .map(|(kind, count)| KindCount {
+            kind: kind.to_owned(),
+            count,
+        })
+        .collect();
+    kind_counts.sort_unstable_by(|a, b| b.count.cmp(&a.count).then_with(|| a.kind.cmp(&b.kind)));
+    let mut pak_counts: Vec<_> = paks
+        .into_iter()
+        .enumerate()
+        .filter(|&(_, count)| count != 0)
+        .map(|(pak, count)| PakCount { pak: pak as u32, count })
+        .collect();
+    pak_counts.sort_unstable_by(|a, b| b.count.cmp(&a.count).then(a.pak.cmp(&b.pak)));
+    QueryResult { kind_counts, pak_counts, ..QueryResult::default() }
 }

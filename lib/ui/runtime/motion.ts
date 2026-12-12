@@ -27,7 +27,7 @@ export interface Timing {
   readonly timingFunction: EasingCurve;
 }
 
-const EASINGS: Record<keyof typeof EASING_BEZIERS, EasingCurve> = {
+export const EASINGS: Record<keyof typeof EASING_BEZIERS, EasingCurve> = {
   "out-cubic": Easing.out(Easing.cubic),
   "in-cubic": Easing.in(Easing.cubic),
   "in-out-cubic": Easing.inOut(Easing.cubic),

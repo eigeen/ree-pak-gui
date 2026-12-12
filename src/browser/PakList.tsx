@@ -33,10 +33,10 @@ export function PakList() {
               <View class="flex-1 gap-0.5">
                 <Text class="text-[13px] font-medium text-foreground line-clamp-1">{pak().name.replace(/\.pak$/i, "")}</Text>
                 <View class="flex-row gap-2">
-                  <Text class="flex-1 text-xs text-muted-foreground">
+                  <Text class="flex-1 text-[13px] text-muted-foreground">
                     {t("paks.provides", { provides: formatCount(pak().provides), entries: formatCount(pak().entries) })}
                   </Text>
-                  <Text class="text-xs text-muted-foreground">{formatSize(pak().bytes)}</Text>
+                  <Text class="text-[13px] text-muted-foreground">{formatSize(pak().bytes)}</Text>
                 </View>
               </View>
             </Button>

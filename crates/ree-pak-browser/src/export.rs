@@ -7,8 +7,9 @@ use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::time::SystemTime;
 
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 use tempfile::Builder;
 
 use crate::archive::Archive;
@@ -27,6 +28,7 @@ pub struct ExportProgress {
     /// Bytes written so far, including partial output in temporary files.
     pub bytes_done: AtomicU64,
     bytes_committed: AtomicU64,
+    skipped: AtomicU64,
     cancelled: AtomicBool,
 }
 
@@ -38,6 +40,38 @@ impl ExportProgress {
     pub fn is_cancelled(&self) -> bool {
         self.cancelled.load(Ordering::Relaxed)
     }
+}
+
+/// Where the picked items go under the destination.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ExportLayout {
+    /// Each picked item at the destination's top, as a copy of it would be.
+    #[default]
+    Selection,
+    /// Each picked item under the folders it is in within the archive (`natives/STM/...`).
+    FullPath,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ExportOptions {
+    pub layout: ExportLayout,
+    /// Files left out: nodes of `export_conflicts` the user chose to keep.
+    pub skip: FxHashSet<NodeId>,
+    /// Existing files the user chose to replace: nodes of `export_conflicts`. Any other file found in a target's place
+    /// stays, and its file fails.
+    pub replace: FxHashSet<NodeId>,
+}
+
+/// An existing file that an export would replace.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ExportConflict {
+    pub node: NodeId,
+    /// Relative to the destination.
+    pub path: String,
+    /// The archive file's size.
+    pub size: u64,
+    pub existing_size: u64,
+    pub existing_modified: Option<SystemTime>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -53,6 +87,8 @@ pub struct ExportReport {
     pub bytes: u64,
     pub failed_count: u64,
     pub failures: Vec<ExportFailure>,
+    /// Files left as they were at the destination (`ExportOptions::skip`).
+    pub skipped: u64,
     pub cancelled: bool,
 }
 
@@ -73,6 +109,7 @@ impl Job {
 struct Directory {
     node: NodeId,
     parent: u32,
+    /// The planned files under it, at any depth.
     files: u64,
 }
 
@@ -81,6 +118,20 @@ struct Plan {
     directories: Vec<Directory>,
     alias_directories: FxHashSet<u32>,
     bytes: u64,
+}
+
+impl Plan {
+    /// Counts each folder's files from the jobs, so a skipped file neither makes a folder nor fails with one.
+    fn count_files(&mut self) {
+        for job in &self.jobs {
+            let mut directory = job.directory;
+            while directory != 0 {
+                let dir = &mut self.directories[directory as usize - 1];
+                dir.files += 1;
+                directory = dir.parent;
+            }
+        }
+    }
 }
 
 #[derive(Default)]
@@ -103,16 +154,24 @@ impl Failures {
             bytes: progress.bytes_committed.load(Ordering::Relaxed),
             failed_count: self.count,
             failures: self.samples,
+            skipped: progress.skipped.load(Ordering::Relaxed),
             cancelled: progress.is_cancelled(),
         }
     }
 }
 
 impl Archive {
-    /// Exports selected siblings. A folder includes its descendants, and only a complete file replaces an existing one.
-    pub fn export(&self, nodes: impl IntoIterator<Item = NodeId>, dest: &Path, progress: &ExportProgress) -> ExportReport {
+    /// Exports selected siblings. A folder includes its descendants; a complete file replaces an existing one the
+    /// user chose to replace (`ExportOptions::replace`), and only then.
+    pub fn export(
+        &self,
+        nodes: impl IntoIterator<Item = NodeId>,
+        dest: &Path,
+        options: &ExportOptions,
+        progress: &ExportProgress,
+    ) -> ExportReport {
         let mut failures = Failures::default();
-        let Some(mut plan) = self.plan(nodes, progress) else {
+        let Some(mut plan) = self.plan(nodes, options, progress) else {
             return failures.report(progress);
         };
         progress.bytes_total.store(plan.bytes, Ordering::Relaxed);
@@ -152,7 +211,8 @@ impl Archive {
                         let directory = directories[job.directory as usize].as_ref().expect("writable directory");
                         let mut target = dest.join(directory);
                         target.push(paths::component(job.node, &node.name).as_ref());
-                        match self.write_file(job.node, &target, &mut buffer, progress) {
+                        let replace = options.replace.contains(&job.node);
+                        match self.write_file(job.node, &target, replace, &mut buffer, progress) {
                             Ok(Some(bytes)) => {
                                 progress.bytes_committed.fetch_add(bytes, Ordering::Relaxed);
                                 progress.files_done.fetch_add(1, Ordering::Relaxed);
@@ -171,11 +231,79 @@ impl Archive {
         failures.into_inner().unwrap().report(progress)
     }
 
+    /// The files at `dest` that exporting `nodes` would replace, in the order the export lists them; `None` once
+    /// `progress` is cancelled. A folder that is not there yet holds none, so nothing under it is looked up, and of two
+    /// picks that map to one name only the first counts, as in the export.
+    pub fn export_conflicts(
+        &self,
+        nodes: impl IntoIterator<Item = NodeId>,
+        dest: &Path,
+        layout: ExportLayout,
+        progress: &ExportProgress,
+    ) -> Option<Vec<ExportConflict>> {
+        if !dest.is_dir() {
+            return Some(Vec::new());
+        }
+        let options = ExportOptions { layout, ..ExportOptions::default() };
+        let plan = self.plan(nodes, &options, progress)?;
+        let tree = self.tree();
+        let mut directories: Vec<Option<PathBuf>> = Vec::with_capacity(plan.directories.len() + 1);
+        directories.push(Some(PathBuf::new()));
+        for dir in &plan.directories {
+            if progress.is_cancelled() {
+                return None;
+            }
+            let existing = directories[dir.parent as usize]
+                .as_ref()
+                .map(|parent| parent.join(paths::component(dir.node, &tree.get(dir.node).name).as_ref()))
+                .filter(|relative| dest.join(relative).is_dir());
+            directories.push(existing);
+        }
+        let mut names = FxHashSet::default();
+        let mut conflicts = Vec::new();
+        for job in &plan.jobs {
+            if progress.is_cancelled() {
+                return None;
+            }
+            let Some(directory) = &directories[job.directory as usize] else { continue };
+            let node = tree.get(job.node);
+            let name = paths::component(job.node, &node.name);
+            if plan.alias_directories.contains(&job.directory) && !names.insert((job.directory, paths::case_key(&name))) {
+                continue;
+            }
+            let relative = directory.join(name.as_ref());
+            // A folder in a file's place fails the export rather than being replaced.
+            let Some(existing) = fs::metadata(dest.join(&relative)).ok().filter(|meta| meta.is_file()) else { continue };
+            conflicts.push(ExportConflict {
+                node: job.node,
+                path: relative.display().to_string(),
+                size: node.size(),
+                existing_size: existing.len(),
+                existing_modified: existing.modified().ok(),
+            });
+        }
+        Some(conflicts)
+    }
+
     /// Keeps only a directory index and archive location per job, regardless of path length.
-    fn plan(&self, nodes: impl IntoIterator<Item = NodeId>, progress: &ExportProgress) -> Option<Plan> {
+    /// The picked nodes less those inside a picked folder, which brings them along: a folder opened in place can be
+    /// selected together with some of its files, and each file goes out once, where its folder puts it.
+    fn outermost(&self, nodes: impl IntoIterator<Item = NodeId>) -> Vec<NodeId> {
+        let picked: Vec<NodeId> = nodes.into_iter().collect();
+        let folders: FxHashSet<NodeId> = picked.iter().copied().filter(|&id| self.is_dir(id)).collect();
+        if folders.is_empty() {
+            return picked;
+        }
+        let inside_picked = |id: NodeId| std::iter::successors(self.parent(id), |&dir| self.parent(dir)).any(|dir| folders.contains(&dir));
+        picked.into_iter().filter(|&id| !inside_picked(id)).collect()
+    }
+
+    fn plan(&self, nodes: impl IntoIterator<Item = NodeId>, options: &ExportOptions, progress: &ExportProgress) -> Option<Plan> {
         let tree = self.tree();
         let mut plan = Plan { jobs: Vec::new(), directories: Vec::new(), alias_directories: FxHashSet::default(), bytes: 0 };
-        let mut picked = nodes.into_iter();
+        let mut ancestors = FxHashMap::default();
+        let mut skipped = 0;
+        let mut picked = self.outermost(nodes).into_iter();
         let mut stack: Vec<(u32, std::slice::Iter<'_, NodeId>)> = Vec::new();
         while !progress.is_cancelled() {
             let (directory, id) = match stack.last_mut() {
@@ -187,27 +315,54 @@ impl Archive {
                     (*directory, child)
                 }
                 None => {
-                    let Some(id) = picked.next() else { return Some(plan) };
-                    (0, id)
+                    let Some(id) = picked.next() else {
+                        progress.skipped.store(skipped, Ordering::Relaxed);
+                        plan.count_files();
+                        return Some(plan);
+                    };
+                    let top = match options.layout {
+                        ExportLayout::Selection => 0,
+                        ExportLayout::FullPath => self.ancestor_directories(id, &mut plan, &mut ancestors),
+                    };
+                    (top, id)
                 }
             };
             let Some(node) = tree.node(id) else { continue };
             match &node.kind {
+                NodeKind::File { .. } if options.skip.contains(&id) => skipped += 1,
                 NodeKind::File { slot, size, .. } => {
                     let (pak, offset) = self.disk_order(*slot);
                     plan.jobs.push(Job { offset, pak, node: id, directory });
                     plan.bytes += size;
-                    if paths::can_alias(&node.name) {
+                    // The destination's top takes picks from any folder (a search's, an outline's), which may share a name.
+                    if directory == 0 || paths::can_alias(&node.name) {
                         plan.alias_directories.insert(directory);
                     }
                 }
-                NodeKind::Dir { children, file_count, .. } => {
-                    plan.directories.push(Directory { node: id, parent: directory, files: *file_count });
+                NodeKind::Dir { children, .. } => {
+                    plan.directories.push(Directory { node: id, parent: directory, files: 0 });
                     stack.push((plan.directories.len() as u32, children.iter()));
                 }
             }
         }
         None
+    }
+
+    /// Plans the folders holding `id` in the archive, from the top down, once for all the picked items they hold.
+    /// Returns the folder `id` goes in.
+    fn ancestor_directories(&self, id: NodeId, plan: &mut Plan, planned: &mut FxHashMap<NodeId, u32>) -> u32 {
+        let root = self.root();
+        let chain: Vec<NodeId> =
+            std::iter::successors(self.parent(id), |&dir| self.parent(dir)).take_while(|&dir| dir != root).collect();
+        let mut directory = 0;
+        for &dir in chain.iter().rev() {
+            let parent = directory;
+            directory = *planned.entry(dir).or_insert_with(|| {
+                plan.directories.push(Directory { node: dir, parent, files: 0 });
+                plan.directories.len() as u32
+            });
+        }
+        directory
     }
 
     fn create_directories(
@@ -223,6 +378,11 @@ impl Archive {
         for dir in plan {
             if progress.is_cancelled() {
                 break;
+            }
+            // A folder whose files are all skipped is left alone.
+            if dir.files == 0 {
+                directories.push(None);
+                continue;
             }
             let Some(parent) = &directories[dir.parent as usize] else {
                 directories.push(None);
@@ -251,7 +411,7 @@ impl Archive {
         directories
     }
 
-    /// An archive may contain two names that map to the same output, but unrelated existing files remain replaceable.
+    /// Two archive names may map to the same output: the first keeps it, the others fail.
     fn keep_writable_jobs(
         &self,
         plan: &mut Plan,
@@ -282,6 +442,7 @@ impl Archive {
         &self,
         id: NodeId,
         target: &Path,
+        replace: bool,
         buffer: &mut [u8],
         progress: &ExportProgress,
     ) -> io::Result<Option<u64>> {
@@ -290,7 +451,7 @@ impl Archive {
         }
         let mut reader = self.reader(id).map_err(io::Error::other)?;
         let expected = self.tree().get(id).size();
-        write_checked(&mut reader, target, expected, buffer, progress)
+        write_checked(&mut reader, target, replace, expected, buffer, progress)
     }
 }
 
@@ -298,9 +459,11 @@ fn name_collision() -> io::Error {
     io::Error::new(io::ErrorKind::AlreadyExists, "archive paths map to the same destination name")
 }
 
+/// Writes `target` whole or not at all; an existing file is replaced only when `replace` says so.
 fn write_checked(
     reader: &mut impl Read,
     target: &Path,
+    replace: bool,
     expected: u64,
     buffer: &mut [u8],
     progress: &ExportProgress,
@@ -334,7 +497,11 @@ fn write_checked(
     if progress.is_cancelled() {
         return Ok(None);
     }
-    temp.persist(target).map_err(|error| error.error)?;
+    if replace {
+        temp.persist(target).map_err(|error| error.error)?;
+    } else {
+        temp.persist_noclobber(target).map_err(|error| error.error)?;
+    }
     Ok(Some(written))
 }
 
@@ -374,9 +541,10 @@ mod tests {
         fs::create_dir(&out).unwrap();
         fs::write(out.join("c.msg.2"), b"old contents").unwrap();
         let progress = ExportProgress::default();
-        let report = archive.export(picked, &out, &progress);
+        let replace = [archive.resolve("natives/STM/c.msg.2").unwrap()].into_iter().collect();
+        let report = archive.export(picked, &out, &ExportOptions { replace, ..ExportOptions::default() }, &progress);
 
-        assert_eq!(report, ExportReport { files: 3, bytes: 7, failed_count: 0, failures: vec![], cancelled: false });
+        assert_eq!(report, ExportReport { files: 3, bytes: 7, failed_count: 0, failures: vec![], skipped: 0, cancelled: false });
         assert_eq!(fs::read(out.join("ui/a.tex.1")).unwrap(), b"aaaa");
         assert_eq!(fs::read(out.join("ui/deep/b.tex.1")).unwrap(), b"bb");
         assert_eq!(fs::read(out.join("c.msg.2")).unwrap(), b"c");
@@ -408,7 +576,7 @@ mod tests {
         fs::write(&target, b"old").unwrap();
         let progress = ExportProgress::default();
         let mut reader = CancelOnSecondRead { progress: &progress, sent: false };
-        assert_eq!(write_checked(&mut reader, &target, 6, &mut [0; 4], &progress).unwrap(), None);
+        assert_eq!(write_checked(&mut reader, &target, true, 6, &mut [0; 4], &progress).unwrap(), None);
         let report = Failures::default().report(&progress);
         assert!(report.cancelled);
         assert_eq!(report.bytes, 0);
@@ -430,7 +598,9 @@ mod tests {
         fs::write(&target, b"old").unwrap();
         let lock = OpenOptions::new().read(true).share_mode(1).open(&target).unwrap();
 
-        let report = archive.export([archive.resolve("file.bin").unwrap()], &out, &ExportProgress::default());
+        let file = archive.resolve("file.bin").unwrap();
+        let options = ExportOptions { replace: [file].into_iter().collect(), ..ExportOptions::default() };
+        let report = archive.export([file], &out, &options, &ExportProgress::default());
 
         drop(lock);
         assert_eq!((report.files, report.bytes, report.failed_count), (0, 0, 1));
@@ -460,7 +630,7 @@ mod tests {
         let target = out.join(name);
         fs::write(&target, b"old").unwrap();
 
-        let report = archive.export([id], &out, &ExportProgress::default());
+        let report = archive.export([id], &out, &ExportOptions::default(), &ExportProgress::default());
 
         assert_eq!((report.files, report.bytes, report.failed_count), (0, 0, 1));
         assert_eq!(report.failures[0].path, name);
@@ -485,7 +655,7 @@ mod tests {
         let archive = open_pak(dir.path(), &files);
         let out = dir.path().join("out");
         let picked = archive.query(&crate::Query::new(crate::QuerySource::Folder(archive.root()), None), crate::SortKey::Name, false).unwrap().nodes;
-        let report = archive.export(picked, &out, &ExportProgress::default());
+        let report = archive.export(picked, &out, &ExportOptions::default(), &ExportProgress::default());
 
         assert_eq!(report.files, cases.len() as u64);
         assert_eq!(report.failed_count, 0);
@@ -503,7 +673,7 @@ mod tests {
         let escaped = archive.resolve("bad?.bin").unwrap();
         let literal = archive.resolve("bad~3F.bin").unwrap();
 
-        let report = archive.export([escaped, literal], &out, &ExportProgress::default());
+        let report = archive.export([escaped, literal], &out, &ExportOptions::default(), &ExportProgress::default());
 
         assert_eq!((report.files, report.bytes, report.failed_count), (1, 7, 1));
         assert_eq!(report.failures[0].path, "bad~3F.bin");
@@ -523,7 +693,7 @@ mod tests {
         let progress = ExportProgress::default();
         let picked = archive.query(&crate::Query::new(crate::QuerySource::Folder(archive.root()), None), crate::SortKey::Name, false).unwrap().nodes;
 
-        let report = archive.export(picked, &out, &progress);
+        let report = archive.export(picked, &out, &ExportOptions::default(), &progress);
 
         assert_eq!(progress.files_total.load(Ordering::Relaxed), 3);
         assert_eq!(progress.files_done.load(Ordering::Relaxed), 1);
@@ -546,10 +716,115 @@ mod tests {
             fs::create_dir(out.join(name)).unwrap();
         }
         let picked = archive.query(&crate::Query::new(crate::QuerySource::Folder(archive.root()), None), crate::SortKey::Name, false).unwrap().nodes;
-        let report = archive.export(picked, &out, &ExportProgress::default());
+        let report = archive.export(picked, &out, &ExportOptions::default(), &ExportProgress::default());
 
         assert_eq!((report.files, report.bytes, report.failed_count), (0, 0, 25));
         assert_eq!(report.failures.len(), 20);
         assert_eq!(fs::read_dir(&out).unwrap().count(), 25);
+    }
+
+    #[test]
+    fn full_path_layout_keeps_the_archive_folders_once_for_every_pick() {
+        let dir = tempfile::tempdir().unwrap();
+        let archive = open_pak(
+            dir.path(),
+            &[("natives/STM/ui/a.tex.1", b"aaaa"), ("natives/STM/ui/deep/b.tex.1", b"bb"), ("natives/STM/c.msg.2", b"c")],
+        );
+        let picked = [archive.resolve("natives/STM/ui/a.tex.1").unwrap(), archive.resolve("natives/STM/ui/deep").unwrap(), archive.resolve("natives/STM/c.msg.2").unwrap()];
+        let out = dir.path().join("out");
+        let options = ExportOptions { layout: ExportLayout::FullPath, ..ExportOptions::default() };
+
+        let report = archive.export(picked, &out, &options, &ExportProgress::default());
+
+        assert_eq!((report.files, report.bytes, report.failed_count), (3, 7, 0));
+        assert_eq!(fs::read(out.join("natives/STM/ui/a.tex.1")).unwrap(), b"aaaa");
+        assert_eq!(fs::read(out.join("natives/STM/ui/deep/b.tex.1")).unwrap(), b"bb");
+        assert_eq!(fs::read(out.join("natives/STM/c.msg.2")).unwrap(), b"c");
+        assert_eq!(fs::read_dir(&out).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn lists_existing_files_and_keeps_the_ones_skipped() {
+        let dir = tempfile::tempdir().unwrap();
+        let archive = open_pak(dir.path(), &[("ui/a.bin", b"new a"), ("ui/b.bin", b"new b"), ("ui/sub/c.bin", b"new c"), ("ui/sub/d.bin", b"d")]);
+        let ui = archive.resolve("ui").unwrap();
+        let out = dir.path().join("out");
+        fs::create_dir_all(out.join("ui/sub")).unwrap();
+        fs::write(out.join("ui/a.bin"), b"old").unwrap();
+        fs::write(out.join("ui/sub/c.bin"), b"old c").unwrap();
+        // A folder where a file goes fails the export; it is not a file to replace.
+        fs::create_dir(out.join("ui/sub/d.bin")).unwrap();
+
+        let scan = |dest: &Path| archive.export_conflicts([ui], dest, ExportLayout::Selection, &ExportProgress::default()).unwrap();
+        assert!(scan(&dir.path().join("missing")).is_empty());
+        let conflicts = scan(&out);
+        let found: Vec<_> = conflicts.iter().map(|c| (c.path.replace('\\', "/"), c.size, c.existing_size)).collect();
+        assert_eq!(found, [("ui/a.bin".to_owned(), 5, 3), ("ui/sub/c.bin".to_owned(), 5, 5)]);
+        // Written while the user was answering: no one chose to replace it.
+        fs::write(out.join("ui/b.bin"), b"late").unwrap();
+
+        let options = ExportOptions {
+            skip: [conflicts[1].node].into_iter().collect(),
+            replace: [conflicts[0].node].into_iter().collect(),
+            ..ExportOptions::default()
+        };
+        let progress = ExportProgress::default();
+        let report = archive.export([ui], &out, &options, &progress);
+
+        assert_eq!((report.files, report.skipped, report.failed_count), (1, 1, 2));
+        assert_eq!(progress.files_total.load(Ordering::Relaxed), 3);
+        assert_eq!(fs::read(out.join("ui/a.bin")).unwrap(), b"new a");
+        assert_eq!(fs::read(out.join("ui/b.bin")).unwrap(), b"late");
+        assert_eq!(fs::read(out.join("ui/sub/c.bin")).unwrap(), b"old c");
+    }
+
+    #[test]
+    fn picks_from_different_folders_with_one_name_go_out_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let archive = open_pak(dir.path(), &[("a/x.bin", b"from a"), ("b/x.bin", b"from b"), ("b/y/z.bin", b"z")]);
+        let picked = [archive.resolve("a/x.bin").unwrap(), archive.resolve("b/x.bin").unwrap()];
+        let out = dir.path().join("out");
+        fs::create_dir(&out).unwrap();
+        fs::write(out.join("x.bin"), b"old").unwrap();
+
+        let conflicts = archive.export_conflicts(picked, &out, ExportLayout::Selection, &ExportProgress::default()).unwrap();
+        assert_eq!(conflicts.iter().map(|c| c.node).collect::<Vec<_>>(), [picked[0]]);
+        let options = ExportOptions { replace: [picked[0]].into_iter().collect(), ..ExportOptions::default() };
+        let report = archive.export(picked, &out, &options, &ExportProgress::default());
+
+        assert_eq!((report.files, report.failed_count), (1, 1));
+        assert_eq!(fs::read(out.join("x.bin")).unwrap(), b"from a");
+
+        // A folder whose files are all skipped is not made.
+        let b = archive.resolve("b").unwrap();
+        let z = archive.resolve("b/y/z.bin").unwrap();
+        let options = ExportOptions { skip: [picked[1], z].into_iter().collect(), ..ExportOptions::default() };
+        let report = archive.export([b], &out, &options, &ExportProgress::default());
+        assert_eq!((report.files, report.skipped, report.failed_count), (0, 2, 0));
+        assert!(!out.join("b").exists());
+    }
+
+    #[test]
+    fn a_cancelled_scan_lists_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let archive = open_pak(dir.path(), &[("ui/a.bin", b"a")]);
+        let progress = ExportProgress::default();
+        progress.cancel();
+        assert!(archive.export_conflicts([archive.resolve("ui").unwrap()], dir.path(), ExportLayout::Selection, &progress).is_none());
+    }
+
+    #[test]
+    fn a_file_picked_with_its_folder_goes_out_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let archive = open_pak(dir.path(), &[("ui/icon.bin", b"abc"), ("ui/sub/menu.bin", b"de")]);
+        let out = dir.path().join("out");
+        let ui = archive.resolve("ui").unwrap();
+        let menu = archive.resolve("ui/sub/menu.bin").unwrap();
+
+        let report = archive.export([menu, ui], &out, &ExportOptions::default(), &ExportProgress::default());
+
+        assert_eq!((report.files, report.bytes, report.failed_count), (2, 5, 0));
+        assert_eq!(fs::read(out.join("ui/sub/menu.bin")).unwrap(), b"de");
+        assert!(!out.join("menu.bin").exists());
     }
 }

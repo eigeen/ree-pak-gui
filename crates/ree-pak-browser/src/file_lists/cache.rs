@@ -85,6 +85,35 @@ impl Cache {
         self.root.join(format!("{kind}-{}.cache", Self::key(url)))
     }
 
+    /// The downloaded lists, each with its size; not the indexes or the lock files.
+    fn lists(&self) -> impl Iterator<Item = (PathBuf, u64)> {
+        fs::read_dir(&self.root).into_iter().flatten().flatten().filter_map(|entry| {
+            let name = entry.file_name();
+            let name = name.to_str()?;
+            let meta = entry.metadata().ok()?;
+            (name.starts_with("list-") && name.ends_with(".cache") && meta.is_file()).then(|| (entry.path(), meta.len()))
+        })
+    }
+
+    pub(super) fn lists_size(&self) -> u64 {
+        self.lists().map(|(_, size)| size).sum()
+    }
+
+    /// Removes the downloaded lists but those of `keep`; returns the bytes freed. A list being read or published,
+    /// in this process or another, holds its read lock and stays.
+    pub(super) fn remove_lists(&self, keep: &[Url]) -> u64 {
+        let kept: Vec<PathBuf> = keep.iter().map(|url| self.path("list", url)).collect();
+        self.lists()
+            .filter(|(path, _)| !kept.contains(path))
+            .filter_map(|(path, size)| {
+                let key = path.file_name()?.to_str()?.strip_prefix("list-")?.strip_suffix(".cache")?;
+                let lock = open_lock(&self.root.join(format!("{key}.read-lock"))).ok()?;
+                lock.try_lock().ok()?;
+                fs::remove_file(&path).is_ok().then_some(size)
+            })
+            .sum()
+    }
+
     fn read_lock(&self, url: &Url) -> PathBuf {
         self.root.join(format!("{}.read-lock", Self::key(url)))
     }

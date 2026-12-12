@@ -12,9 +12,14 @@ browser:
   back: 后退
   forward: 前进
   export: 导出…
+  copyPath: 复制路径
+  showInFolder: 在所属文件夹中显示
   close: 关闭
   table: 文件列表
+  expand: 展开
+  collapse: 收起
   resize: 调整面板宽度
+  resizeColumn: 调整列宽
   loading: 正在加载…
   empty: 空文件夹
   items:
@@ -37,9 +42,28 @@ export:
   cancel: 停止
   done: "已导出 %{count} 个文件（%{size}）"
   cancelled: "已停止，导出了 %{count} 个文件（%{size}）"
-  failures: "%{count} 个文件未能导出，例如 %{first}"
-  reveal: 在文件夹中显示
+  doneSkipped: "已导出 %{count} 个文件（%{size}），跳过 %{skipped} 个"
+  skippedAll: "已跳过 %{skipped} 个文件"
+  failures: "%{count} 个文件未能导出"
+  details: 详情
+  failuresTitle: 未能导出的文件
+  failuresMore: "另有 %{count} 个未列出"
+  fullPath: 导出完整路径…
+  ways: 导出方式
+  reveal: 打开文件夹
   dismiss: 关闭
+conflicts:
+  label: 同名文件
+  title: "目标文件夹中已有 %{count} 个同名文件"
+  all: 全选
+  file: 文件
+  existing: 现有大小
+  modified: 修改时间
+  incoming: 新大小
+  cancel: 取消
+  skipAll: 全部跳过
+  replaceAll: 全部替换
+  replace: "替换 %{count} 个文件"
 lists:
   menu: 文件名清单
   none: 未使用文件名清单
@@ -62,8 +86,7 @@ lists:
   noGame: 未选择
   coverage: "已识别 %{percent}%"
 sidebar:
-  view: 侧栏内容
-  folders: 文件夹
+  all: 所有文件
   paks: Pak
 search:
   label: 搜索
@@ -109,3 +132,24 @@ preview:
   encrypted: 加密文件无法预览
   unsupported: 不支持此压缩格式的预览
   failed: 无法读取此文件
+settings:
+  open: 设置…
+  title: 设置
+  close: 关闭
+  general: 通用
+  about: 关于
+  appearance: 外观
+  appearanceSystem: 跟随系统
+  appearanceLight: 浅色
+  appearanceDark: 深色
+  language: 语言
+  languageSystem: 跟随系统
+  version: 版本 %{version}
+  homepage: 项目主页
+  openHomepage: 打开
+  storage: 存储
+  listCache: 文件名清单缓存
+  listCacheFreed: "已释放 %{size}"
+  clearListCache: 清除
+  dataFolder: 数据文件夹
+  showDataFolder: 显示

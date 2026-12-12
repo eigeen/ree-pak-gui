@@ -36,7 +36,7 @@ function FilterMenu<T>(props: {
             props.chosen.length > 0 ? "bg-sidebar-selected" : "bg-field"
           }`}
         >
-          <Text class={`text-xs line-clamp-1 ${props.chosen.length > 0 ? "text-accent-text font-medium" : "text-foreground"}`}>{summary()}</Text>
+          <Text class={`text-[13px] line-clamp-1 ${props.chosen.length > 0 ? "text-accent-text font-medium" : "text-foreground"}`}>{summary()}</Text>
           <Icon icon={ChevronDown} size={12} tint={colors.mutedForeground} />
         </BaseButton>
       </MenuTrigger>

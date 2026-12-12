@@ -140,7 +140,7 @@ export {
   surfaceShadow,
 } from "./runtime/surfaces";
 
-export { animate, follow, motion, type Timing } from "./runtime/motion";
+export { animate, EASINGS, follow, motion, type Timing } from "./runtime/motion";
 
 export { windowChrome } from "./runtime/platform-chrome";
 

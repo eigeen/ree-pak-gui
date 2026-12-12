@@ -156,6 +156,28 @@ impl FileLists {
             .map(Into::into))
     }
 
+    /// Bytes the downloaded lists take.
+    pub async fn cache_size() -> Result<f64, String> {
+        let root = cache_root()?;
+        blocking(move || Ok(service(root)?.cache_size() as f64)).await.map_err(|error| error.to_string())?
+    }
+
+    /// Removes the downloaded lists but the ones in `keep` (choice ids); resolves to the bytes freed.
+    pub async fn clear_cache(keep: Vec<String>) -> Result<f64, String> {
+        let root = cache_root()?;
+        blocking(move || {
+            let keep: Vec<&str> = keep.iter().map(String::as_str).collect();
+            Ok(service(root)?.clear_cache(&keep) as f64)
+        })
+        .await
+        .map_err(|error| error.to_string())?
+    }
+
+    /// Where the lists are kept.
+    pub fn cache_folder() -> Result<String, String> {
+        Ok(cache_root()?.display().to_string())
+    }
+
     /// Prepares a cache-first load of a local or remote list.
     pub fn fetch(choice_id: String) -> FileListFetch {
         FileListFetch {

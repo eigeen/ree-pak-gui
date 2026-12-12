@@ -89,6 +89,8 @@ export const appRoles = {
     hover: slate.light.a3,
     pressed: slate.light.a4,
     field: slate.light.a3,
+    // A control standing on a field: a segment's thumb, a pop-up button. Lighter than the field in both appearances.
+    raised: "#ffffff",
     stripe: slate.light.a2,
     selection: blue.light[9],
     "selection-foreground": "#ffffff",
@@ -100,6 +102,7 @@ export const appRoles = {
     hover: slate.dark.a3,
     pressed: slate.dark.a4,
     field: slate.dark.a3,
+    raised: slate.dark[7],
     stripe: slate.dark.a2,
     selection: blue.dark[9],
     "selection-foreground": "#ffffff",

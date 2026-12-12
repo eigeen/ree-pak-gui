@@ -12,9 +12,14 @@ browser:
   back: Back
   forward: Forward
   export: Export…
+  copyPath: Copy Path
+  showInFolder: Show in Enclosing Folder
   close: Close
   table: Files
+  expand: Expand
+  collapse: Collapse
   resize: Resize panes
+  resizeColumn: Resize column
   loading: Loading…
   empty: Empty folder
   items:
@@ -37,9 +42,28 @@ export:
   cancel: Stop
   done: "Exported %{count} files (%{size})"
   cancelled: "Stopped after %{count} files (%{size})"
-  failures: "%{count} files could not be exported, such as %{first}"
-  reveal: Show in Folder
+  doneSkipped: "Exported %{count} files (%{size}), skipped %{skipped}"
+  skippedAll: "Skipped %{skipped} files"
+  failures: "%{count} files could not be exported"
+  details: Details
+  failuresTitle: Files Not Exported
+  failuresMore: "%{count} more not listed"
+  fullPath: Export with Full Paths…
+  ways: Export Options
+  reveal: Open Folder
   dismiss: Dismiss
+conflicts:
+  label: Existing files
+  title: "%{count} files already exist in the destination"
+  all: Select all
+  file: File
+  existing: Existing
+  modified: Modified
+  incoming: New
+  cancel: Cancel
+  skipAll: Skip All
+  replaceAll: Replace All
+  replace: "Replace %{count} Files"
 lists:
   menu: File name list
   none: No file name list
@@ -62,8 +86,7 @@ lists:
   noGame: None
   coverage: "%{percent}% named"
 sidebar:
-  view: Sidebar
-  folders: Folders
+  all: All Files
   paks: Paks
 search:
   label: Search
@@ -109,3 +132,24 @@ preview:
   encrypted: Encrypted files cannot be previewed
   unsupported: This compression format cannot be previewed
   failed: Cannot read this file
+settings:
+  open: Settings…
+  title: Settings
+  close: Close
+  general: General
+  about: About
+  appearance: Appearance
+  appearanceSystem: System
+  appearanceLight: Light
+  appearanceDark: Dark
+  language: Language
+  languageSystem: System
+  version: Version %{version}
+  homepage: Project page
+  openHomepage: Open
+  storage: Storage
+  listCache: File name list cache
+  listCacheFreed: "Freed %{size}"
+  clearListCache: Clear
+  dataFolder: Data folder
+  showDataFolder: Show

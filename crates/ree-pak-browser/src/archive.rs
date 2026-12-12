@@ -187,11 +187,6 @@ impl Archive {
         self.tree.folders(dir)
     }
 
-    /// Whether `dir` holds any folder.
-    pub fn has_folders(&self, dir: NodeId) -> bool {
-        self.tree.children(dir).iter().any(|&id| self.tree.get(id).is_dir())
-    }
-
     pub fn info(&self, node: NodeId) -> Option<FileInfo> {
         let n = self.tree.node(node)?;
         Some(match n.kind {
@@ -377,7 +372,7 @@ pub(crate) mod tests {
         assert_eq!(named.path(named.node_of_hash(name.hash_mixed()).unwrap()), name);
         assert!(original.with_file_list(&mut &[0xff][..]).is_err());
         let out = dir.path().join("out");
-        let exported = original.export([old_id], &out, &crate::ExportProgress::default());
+        let exported = original.export([old_id], &out, &crate::ExportOptions::default(), &crate::ExportProgress::default());
         assert_eq!(exported.files, 1);
         assert_eq!(std::fs::read(out.join(old_name)).unwrap(), b"patch");
     }

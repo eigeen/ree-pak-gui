@@ -319,3 +319,27 @@ async fn refreshing_catalogs_keeps_a_failing_sources_last_valid_index() {
     ours_server.join().unwrap();
     editor_server.join().unwrap();
 }
+
+#[tokio::test]
+async fn clearing_the_cache_keeps_the_list_in_use_and_the_catalogs() {
+    let (kept_url, kept_server) = server(1, |_, _, stream| fixed(stream, "\"a\"", b"kept.file\n"));
+    let (other_url, other_server) = server(1, |_, _, stream| fixed(stream, "\"b\"", b"other/file/with/a/longer/path\n"));
+    let dir = tempfile::tempdir().unwrap();
+    let lists = FileLists::new(dir.path().to_owned()).unwrap();
+    let cancel = CancellationToken::new();
+    let kept = lists.fetch(kept_url.as_str(), false, &cancel, &Progress::default()).await.unwrap().unwrap();
+    drop(lists.fetch(other_url.as_str(), false, &cancel, &Progress::default()).await.unwrap());
+    kept_server.join().unwrap();
+    other_server.join().unwrap();
+    let index = dir.path().join("index-0.cache");
+    fs::write(&index, b"{}").unwrap();
+
+    let before = lists.cache_size();
+    let freed = lists.clear_cache(&[kept_url.as_str()]);
+
+    assert!(freed > 0);
+    assert_eq!(lists.cache_size(), before - freed);
+    assert_eq!(body(&kept), "kept.file\n");
+    assert!(index.is_file());
+    assert_eq!(lists.clear_cache(&[kept_url.as_str()]), 0);
+}

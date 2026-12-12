@@ -197,6 +197,18 @@ impl FileLists {
         }
     }
 
+    /// Bytes the downloaded lists take on disk.
+    pub fn cache_size(&self) -> u64 {
+        self.cache.lists_size()
+    }
+
+    /// Removes the downloaded lists but those named in `keep` (the lists in use), which are fetched again when next
+    /// needed; returns the bytes freed. Local lists and the catalogs stay.
+    pub fn clear_cache(&self, keep: &[&str]) -> u64 {
+        let keep: Vec<Url> = keep.iter().filter_map(|id| remote_url(id)).collect();
+        self.cache.remove_lists(&keep)
+    }
+
     fn cached_index(&self, url: &Url) -> Option<catalog::Index> {
         self.cache.cached("index", url)?.read(catalog::parse).ok()?.ok()
     }

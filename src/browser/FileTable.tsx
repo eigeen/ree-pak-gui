@@ -1,14 +1,42 @@
-// The listing of the current place: a virtualized table that asks Rust for the rows in view. A flat listing (a pak's
-// files, a search) adds the folder each row is in.
-import { effect, Text, token, untracked, View, resource, signal } from "nsh";
-import { DataTable, type DataTablePress, type DataTableRef } from "nsh/base";
-import { ChevronDown, ChevronUp, File, Folder, Icon } from "@/lib/ui/icons";
+// The listing of the current place: a virtualized list that asks Rust for the rows it shows. A folder's listing is an
+// outline, as Finder's list view: a folder opens in place with its items under it, pushing the rows past them down.
+// A flat listing (a pak's files, a search) adds the folder each row is in.
+//
+// It is nsh's `List` and not its `DataTable`: the table lays its rows out at once, while a list keyed by node moves
+// each row's cell, so a folder opening in place animates as one push (`LayoutAnimation`).
+import {
+  createAnimatedValue,
+  effect,
+  keymap,
+  LayoutAnimation,
+  List,
+  reduceMotion,
+  resource,
+  signal,
+  Text,
+  token,
+  untracked,
+  View,
+  type AnimatedNode,
+  type JSX,
+  type ListRef,
+  type ReadonlyListSource,
+  type ViewRef,
+} from "nsh";
+import { Button as BaseButton, ContextMenu } from "nsh/base";
 import { t } from "nsh/i18n";
-import type { Row, SortKey } from "ree-native";
+import type { Listing, Row, SortKey } from "ree-native";
 
+import { menuPopup, MenuSeparator } from "@/components/ui/menu";
+import { ChevronDown, ChevronRight, ChevronUp, File, Folder, Icon } from "@/lib/ui/icons";
+import { motionClass } from "@/lib/ui/motion";
+import { EASING_BEZIERS } from "@/lib/ui/schema";
+import { animate, EASINGS, motion } from "@/lib/ui/theme";
 import {
   clearSelection,
+  copySelectedPaths,
   currentArchive,
+  currentExpanded,
   currentFilter,
   currentListing,
   currentPlace,
@@ -19,28 +47,30 @@ import {
   reveal,
   selectionChanged,
   selectRow,
+  setExpanded,
   showListing,
   toggleRow,
   toggleSort,
 } from "../store";
+import { ExportItems, shortcutLabel, ShortcutItem } from "./ExportItems";
 import { formatSize } from "./format";
 
-/** Rows fetched beyond those in view, so a short scroll needs no new fetch. */
-const PAGE_MARGIN = 100;
-
-export function FileTable(props: { onLength?: (length: number) => void }) {
-  let table: DataTableRef | undefined;
-  const page = signal<{ start: number; rows: Row[] }>({ start: 0, rows: [] });
+/** `onCount` hears how many items the place holds: a folder's own, not those of the folders opened in it. */
+export function FileTable(props: { onCount?: (items: number) => void }) {
+  let list: ListRef | undefined;
+  let host: ViewRef | undefined;
 
   // Loads the place's listing; it reaches the screen only through `showListing`, so nothing acts on a listing that
-  // a newer place, filter or sort has replaced. The listing on screen goes along: Rust keeps its selection when the
-  // source and filter are the same (a re-sort).
+  // a newer place, filter, sort or opened folder has replaced. The listing on screen goes along: Rust keeps its
+  // selection when the source and filter are the same (a re-sort, a folder opened or closed in place).
   const loaded = resource(
     () => {
       const archive = currentArchive();
-      return archive ? { archive, place: currentPlace(), filter: currentFilter(), sort: currentSort() } : null;
+      if (!archive) return null;
+      return { archive, place: currentPlace(), filter: currentFilter(), sort: currentSort(), expanded: currentExpanded() };
     },
-    ({ archive, place, filter, sort }) => archive.query(place, filter, sort.key, sort.descending, untracked(currentListing)),
+    ({ archive, place, filter, sort, expanded }) =>
+      archive.query(place, filter, sort.key, sort.descending, [...expanded], untracked(currentListing)),
   );
   effect(() => {
     const next = loaded();
@@ -51,39 +81,94 @@ export function FileTable(props: { onLength?: (length: number) => void }) {
   });
   const listing = currentListing;
 
-  effect(() => props.onLength?.(listing()?.length ?? 0));
+  effect(() => props.onCount?.(listing()?.itemCount ?? 0));
 
-  /** Fetches rows `from` to `to` with a margin around them, in one call. */
-  const loadRows = (from: number, to: number) => {
-    const current = listing();
-    if (!current) return;
-    const start = Math.max(0, from - PAGE_MARGIN);
-    page.set({ start, rows: current.rows(start, to + PAGE_MARGIN) });
+  // What the list shows: a snapshot of the listing, made again when the listing changes. A folder opened or closed
+  // in place names the rows that came or went, so the list moves the rest instead of starting over. The selection is
+  // read by each row in view, so selecting rebuilds nothing.
+  const shown = signal<Snapshot | null>(null);
+  /** The folder last opened or closed here, so the next listing knows which rows came or went. */
+  let toggled: { node: number; open: boolean } | null = null;
+
+  // The items of a folder opening show as an edge passing down over them, as fast as the rows past them are pushed:
+  // where rows are pushed their top edge is that edge, and past the last row the items show the same way. A folder
+  // with no rows past it closes the other way, the edge going up, before its items leave.
+  const edge = createAnimatedValue(1);
+  const fold = signal<Fold | null>(null);
+  /** The rows `from` to `to`, as many shown at once as fit in view, that an edge passes over. */
+  const foldOver = (from: number, to: number): Fold => ({ from, to, span: Math.max(1, Math.min(to - from, Math.ceil(viewport / ROW_HEIGHT))) });
+  /** A row's opacity while an edge passes over it. */
+  const fade = (row: number) => {
+    const now = fold();
+    if (!now || row < now.from || row >= now.to) return undefined;
+    const at = Math.min(row - now.from, now.span - 1);
+    return edge.interpolate({ inputRange: [at / now.span, (at + 1) / now.span], outputRange: [0, 1], extrapolate: "clamp" as const });
   };
 
-  // The selection changed: fetch the same page again for its marks (one call, the page's rows only).
   effect(() => {
-    selectionChanged();
+    const next = listing();
     untracked(() => {
-      const current = listing();
-      const { start, rows } = page();
-      if (current && rows.length > 0) page.set({ start, rows: current.rows(start, start + rows.length) });
+      const before = shown()?.listing;
+      const change = toggled;
+      toggled = null;
+      let splice: Splice | undefined;
+      if (next && before && change) {
+        const within = change.open ? next : before;
+        const row = within.rowOf(change.node);
+        const count = row == null ? 0 : within.subtreeEnd(row) - row - 1;
+        // Two folders toggled before the first listing came: the rows moved by more than this one span, so no
+        // splice describes them.
+        if (row != null && next.length - before.length === (change.open ? count : -count)) {
+          splice = change.open ? [row + 1, 0, count] : [row + 1, count, 0];
+          if (count > 0 && !reduceMotion()) {
+            LayoutAnimation.configureNext(pushing());
+            if (change.open) {
+              edge.set(0);
+              fold.set(foldOver(row + 1, row + 1 + count));
+              void animate(edge, 1, enter()).then(() => fold.set(null));
+            }
+          }
+        }
+      }
+      cursor = next?.anchorRow ?? null;
+      shown.set(next ? snapshot(next, splice) : null);
     });
   });
+  /** The row the keyboard is on: the last one pressed or moved to. */
+  let cursor: number | null = null;
+  /** Where the list is scrolled and how tall its viewport is, to bring a row into view only when it is not. */
+  let offset = 0;
+  let viewport = 0;
+
+  /** Scrolls row `row` into view, as little as it takes. */
+  const bringIntoView = (row: number) => {
+    const top = row * ROW_HEIGHT;
+    if (top < offset) list?.scrollToOffset({ offset: top, animated: false });
+    else if (top + ROW_HEIGHT > offset + viewport) list?.scrollToOffset({ offset: top + ROW_HEIGHT - viewport, animated: false });
+  };
 
   effect(() => {
     const focus = requestedFocus();
     if (focus == null) return;
     untracked(() => {
-      loadRows(focus.row, focus.row);
-      if (focus.select) table?.select({ row: focus.row });
-      else if (listing()?.length) table?.scrollToRow(focus.row, false);
+      cursor = focus.row;
+      if (listing()?.length) bringIntoView(focus.row);
       // Search results come in while the user types: the keyboard stays in the search field.
-      if (!("search" in currentPlace())) table?.focus();
+      if (!("search" in currentPlace())) host?.focus();
     });
   });
 
-  const rowAt = (row: number): Row | undefined => page().rows[row - page().start];
+  /** Whether row `row` is selected (none past either end), read again when the selection changes. */
+  const isSelected = (row: number) => {
+    selectionChanged();
+    const listing = shown()?.listing;
+    return listing != null && row >= 0 && row < listing.length && listing.isSelected(row);
+  };
+
+  const rowAt = (row: number): Row | undefined => {
+    const now = shown();
+    return now && row < now.listing.length ? now.at(row) : undefined;
+  };
 
   // A folder opens; in a flat listing a file opens its folder too, with the file selected.
   const open = (row: number) => {
@@ -91,145 +176,441 @@ export function FileTable(props: { onLength?: (length: number) => void }) {
     if (target && (target.isDir || listing()?.flat)) reveal(target.node);
   };
 
-  const press = (event: DataTablePress) => {
-    if (event.control || event.shift) {
-      if (event.control) toggleRow(event.row);
-      else extendSelection(event.row);
-      // The table leaves modifier presses to the app; move its keyboard cursor too (no selection event).
-      table?.select({ row: event.row });
-    } else {
-      selectRow(event.row);
+  /** Opens folder row `row` in place or closes it; `follow` keeps the keyboard cursor on the selection (the arrows). */
+  const toggleFolder = (row: number, follow: boolean) => {
+    const current = listing();
+    const target = rowAt(row);
+    if (!current || current.flat || !target?.isDir) return;
+    const end = current.subtreeEnd(row);
+    const anchor = current.anchorRow;
+    // A selection inside a folder that closes passes to the folder: the cursor goes with it.
+    const inside = anchor != null && anchor > row && anchor < end;
+    const commit = () => {
+      toggled = { node: target.node, open: !target.expanded };
+      setExpanded(target.node, !target.expanded, follow || (target.expanded && inside));
+    };
+    // No rows past it move up over its items: they go first, the edge going up.
+    if (!target.expanded || end < current.length || end === row + 1 || reduceMotion() || fold()) {
+      commit();
+      return;
     }
+    edge.set(1);
+    fold.set(foldOver(row + 1, end));
+    void animate(edge, 0, exit()).then(() => {
+      // The listing changed under the motion (another place, a re-sort): the folder is no longer this one to close.
+      if (listing() === current) commit();
+      fold.set(null);
+    });
   };
 
-  // Every column sorts by a press of its title; the title shows a chevron only for the column sorted by.
-  // The folder column sorts by nothing of its own: a press of its title sorts by name. A pak's own files all come
-  // from that pak, so its listing has no pak column. A search's columns fit the listing's default width (the
-  // window's 1280 points less both side panes); the name and folder columns take what is left over.
-  const columns = (layout: Layout) => {
-    const flat = layout !== "folder";
-    const search = layout === "search";
+  /** Moves the keyboard to row `row`: it alone is selected, or with `extend` the rows from the anchor to it. */
+  const moveTo = (row: number, extend = false) => {
+    const length = listing()?.length ?? 0;
+    if (length === 0) return;
+    const next = Math.max(0, Math.min(length - 1, row));
+    cursor = next;
+    if (extend) extendSelection(next);
+    else selectRow(next);
+    bringIntoView(next);
+  };
+  const by = (rows: number, extend = false) => () => moveTo(cursor == null ? 0 : cursor + rows, extend);
+  const pageRows = () => Math.max(1, Math.floor(viewport / ROW_HEIGHT) - 1);
+
+  // Right opens the folder at the cursor; Left closes it, or goes to the folder the row is listed under.
+  const step = (key: "left" | "right") => {
+    const current = listing();
+    if (!current || current.flat || cursor == null || current.selectedCount === 0) return;
+    const target = rowAt(cursor);
+    if (target?.isDir && target.expanded === (key === "left")) {
+      toggleFolder(cursor, true);
+      return;
+    }
+    const parent = key === "left" ? current.parentRow(cursor) : null;
+    if (parent != null) moveTo(parent);
+  };
+
+  // The keys act on the list while it has the focus; the list would scroll with the arrows otherwise.
+  const focused = signal(false);
+  effect(() => {
+    if (!focused()) return;
+    return keymap.bind(
+      {
+        up: by(-1),
+        down: by(1),
+        "shift+up": by(-1, true),
+        "shift+down": by(1, true),
+        pageup: () => by(-pageRows())(),
+        pagedown: () => by(pageRows())(),
+        home: () => moveTo(0),
+        end: () => moveTo(Number.MAX_SAFE_INTEGER),
+        "shift+home": () => moveTo(0, true),
+        "shift+end": () => moveTo(Number.MAX_SAFE_INTEGER, true),
+        enter: () => cursor != null && open(cursor),
+        left: () => step("left"),
+        right: () => step("right"),
+        escape: clearSelection,
+        "mod+c": () => void copySelectedPaths(),
+      },
+      { when: "notEditing", overFocused: true },
+    );
+  });
+
+  /** A press on row `row`: alone, with the toggle modifier, or extending from the anchor; twice opens it. */
+  const press = (row: number, event: { modifiers: { control: boolean; platform: boolean; shift: boolean }; clickCount: number }) => {
+    host?.focus();
+    if (event.clickCount === 2) {
+      open(row);
+      return;
+    }
+    cursor = row;
+    if (event.modifiers.control || event.modifiers.platform) toggleRow(row);
+    else if (event.modifiers.shift) extendSelection(row);
+    else selectRow(row);
+  };
+
+  /** A context menu opens on row `row`: it acts on the selection, which takes the row unless it holds it already. */
+  const menuOn = (row: number) => {
+    host?.focus();
+    if (isSelected(row)) return;
+    cursor = row;
+    selectRow(row);
+  };
+
+  const layout = (): Layout => (!listing()?.flat ? "folder" : "pak" in currentPlace() ? "pak" : "search");
+
+  // Every column sorts by a press of its title; the title shows a chevron only for the column sorted by. The folder
+  // column sorts by nothing of its own: a press of its title sorts by name. A pak's own files all come from that pak,
+  // so its listing has no pak column. The name and folder columns take what is left over; the others keep the width
+  // they are dragged to while the app runs.
+  const widths = signal<Record<string, number>>({});
+  const columns = (): Column[] => {
+    const now = layout();
+    const flat = now !== "folder";
+    const search = now === "search";
+    const width = (key: string, initial: number) => widths()[`${now}.${key}`] ?? initial;
     return [
-      { key: "name", title: t("browser.column.name"), width: search ? 200 : flat ? 240 : 280, grow: 1 },
-      ...(flat ? [{ key: "folder", title: t("browser.column.folder"), width: search ? 150 : 200, grow: 1 }] : []),
-      { key: "kind", title: t("browser.column.kind"), width: flat ? 64 : 80 },
-      { key: "size", title: t("browser.column.size"), width: flat ? 80 : 90, align: "end" as const },
-      ...(layout === "pak" ? [] : [{ key: "pak", title: t("browser.column.pak"), width: search ? 170 : 200 }]),
+      { key: "name", title: t("browser.column.name"), width: width("name", search ? 200 : flat ? 240 : 280), grow: true },
+      ...(flat ? [{ key: "folder", title: t("browser.column.folder"), width: width("folder", search ? 150 : 200), grow: true }] : []),
+      { key: "kind", title: t("browser.column.kind"), width: width("kind", flat ? 64 : 80) },
+      { key: "size", title: t("browser.column.size"), width: width("size", flat ? 80 : 90), end: true },
+      ...(now === "pak" ? [] : [{ key: "pak", title: t("browser.column.pak"), width: width("pak", search ? 170 : 200) }]),
     ];
   };
-
-  const data = () =>
-    page().rows.map((row) => ({
-      name: row.name,
-      folder: row.folder,
-      kind: row.isDir ? t("browser.kind.folder") : row.kind,
-      size: formatSize(row.size),
-      // As the sidebar names them: `re_chunk_000`, a patch with its full name.
-      pak: row.pak.replace(/\.pak$/i, ""),
-    }));
+  const resize = (key: string, width: number) =>
+    widths.update((all) => ({ ...all, [`${layout()}.${key}`]: Math.max(MIN_COLUMN, Math.round(width)) }));
 
   const emptyText = () => {
     const place = currentPlace();
     if (loaded.error() !== undefined) return "search" in place && place.search.regex ? t("search.invalid") : String(loaded.error());
     if (listing() == null) return t("browser.loading");
     if (currentFilter()) return t("filter.empty");
-    return "folder" in currentPlace() ? t("browser.empty") : t("search.empty");
+    return "folder" in place ? t("browser.empty") : t("search.empty");
   };
 
-  // Each layout has its own columns; the table is made again for each, as it keeps its columns by position.
-  const view = (layout: Layout) => (
-    <DataTable
-      ref={(ref) => {
-        table = ref;
-      }}
-      columns={columns(layout)}
-      data={data()}
-      dataStart={page().start}
-      rowCount={listing()?.length ?? 0}
-      rowHeight={28}
-      fontSize={13}
-      columnSelectable={false}
-      selectOnModifierPress={false}
-      movableColumns={false}
-      sort={{ key: currentSort().key, direction: currentSort().descending ? "descending" : "ascending" }}
-      rowClasses={page().rows.map((row) => (row.selected ? "bg-selection" : ""))}
-      class="flex-1"
-      // Finder's list: rows run edge to edge (a run of selected rows is one block), a hairline under the titles,
-      // quiet stripes, the selection in the accent. The name column keeps the room the edge no longer gives.
-      classes={{
-        header: "border-b border-border",
-        headerCell: "px-0",
-        rowOdd: "bg-stripe",
-        rowSelected: "bg-selection",
-        cell: "px-0",
-        resizeHandle: "bg-transparent group-hover:bg-border group-active:bg-primary",
-      }}
-      accessibilityLabel={t("browser.table")}
-      onVisibleRowsChange={({ range }) => {
-        const { start, rows } = page();
-        if (range.start < start || range.end > start + rows.length) loadRows(range.start, range.end);
-      }}
-      onSelectionChange={({ selection }) => {
-        if (selection?.row != null) selectRow(selection.row);
-        else if (selection == null) clearSelection();
-      }}
-      onRowPress={press}
-      onRowActivate={({ row }) => open(row)}
-      onDoublePress={({ target }) => target.row != null && open(target.row)}
-      onColumnPress={({ column }) => {
-        const key = columns(layout)[column].key;
-        toggleSort((key === "folder" ? "name" : key) as SortKey);
-      }}
-      renderHeaderCell={(header) => {
-        const end = header.key === "size";
-        const chevron = header.sort ? (
-          <Icon icon={header.sort === "descending" ? ChevronDown : ChevronUp} size={12} tint={token("foreground") as string} />
-        ) : null;
-        return (
-          <View class={`flex-1 flex-row items-center gap-1 pe-2 ${header.key === "name" ? "ps-4" : "ps-2"} ${end ? "justify-end" : ""}`}>
-            {end && chevron}
-            <Text class={`text-xs line-clamp-1 ${header.sort ? "text-foreground" : "text-muted-foreground"}`}>{header.title}</Text>
-            {!end && chevron}
-          </View>
-        );
-      }}
-      renderCell={(cell) => {
-        const row = rowAt(cell.row);
-        // A selected row is the accent: its text and icon turn to the accent's own ink.
-        const ink = row?.selected ? "text-selection-foreground" : cell.key === "name" ? "text-foreground" : "text-muted-foreground";
-        return cell.key === "name" ? (
-          <View class="flex-1 flex-row items-center gap-1.5 ps-4 pe-2">
-            <Icon
-              icon={row?.isDir ? Folder : File}
-              size={16}
-              weight={1.5}
-              tint={(row?.selected ? token("selection-foreground") : row?.isDir ? token("primary") : token("muted-foreground")) as string}
-            />
-            <Text class={`flex-1 text-[13px] line-clamp-1 ${ink}`}>{cell.text}</Text>
-          </View>
-        ) : (
-          <View class={`flex-1 flex-row items-center px-2 ${cell.key === "size" ? "justify-end" : ""}`}>
-            <Text class={`text-[13px] line-clamp-1 ${ink}`}>{cell.text}</Text>
-          </View>
-        );
-      }}
-      empty={
-        <View class="flex-1 items-center justify-center">
-          <Text class="text-[13px] text-muted-foreground">{emptyText()}</Text>
-        </View>
-      }
-    />
-  );
-
-  const layout = (): Layout => (!listing()?.flat ? "folder" : "pak" in currentPlace() ? "pak" : "search");
   return (
-    <If when={layout() !== "folder"} else={view("folder")}>
-      <If when={layout() === "pak"} else={view("search")}>
-        {view("pak")}
-      </If>
-    </If>
+    <View
+      ref={(ref) => {
+        host = ref;
+      }}
+      class="flex-1"
+      focusable
+      accessibilityLabel={t("browser.table")}
+      onFocusIn={() => focused.set(true)}
+      onFocusOut={() => focused.set(false)}
+    >
+      <Header columns={columns()} outline={layout() === "folder"} onResize={resize} />
+      <List
+        ref={(ref) => {
+          list = ref;
+        }}
+        class="flex-1"
+        each={shown() ?? NO_ROWS}
+        keyExtractor={(row) => String(row.node)}
+        estimatedItemSize={ROW_HEIGHT}
+        onScroll={(event) => {
+          offset = event.offset.y;
+        }}
+        onLayout={(event) => {
+          viewport = event.bounds.size.height;
+        }}
+        empty={
+          <View class="flex-1 items-center justify-center py-16">
+            <Text class="text-[13px] text-muted-foreground">{emptyText()}</Text>
+          </View>
+        }
+      >
+        {(row, index) => (
+          <RowView
+            row={row()}
+            index={index()}
+            selected={isSelected(index())}
+            joinsAbove={isSelected(index() - 1)}
+            joinsBelow={isSelected(index() + 1)}
+            opacity={fade(index())}
+            columns={columns()}
+            outline={layout() === "folder"}
+            onPress={(event) => press(index(), event)}
+            onToggle={() => toggleFolder(index(), false)}
+            onMenu={() => menuOn(index())}
+            menu={() => <RowMenu node={row().node} flat={layout() !== "folder"} />}
+          />
+        )}
+      </List>
+    </View>
   );
 }
 
+/** The column titles: a press sorts, a drag of a title's end edge resizes its column. A column that takes what is left
+ * over has no width of its own: dragging its edge resizes the column after it the other way. */
+function Header(props: { columns: Column[]; outline: boolean; onResize: (key: string, width: number) => void }) {
+  return (
+    <View class="h-6 flex-row border-b border-border" style={{ paddingHorizontal: INSET }}>
+      <Each of={props.columns.map((column) => column.key)}>
+        {(key) => {
+          // By key: a column's cell outlives the width it is dragged to, and so does the drag.
+          const column = () => byKey(props.columns, key());
+          const sorted = () => (currentSort().key === column().key ? currentSort() : null);
+          const chevron = () => {
+            const sort = sorted();
+            return sort ? <Icon icon={sort.descending ? ChevronDown : ChevronUp} size={12} tint={token("foreground") as string} /> : null;
+          };
+          let from: { x: number; key: string; width: number; sign: number } | null = null;
+          const target = () => {
+            const columns = props.columns;
+            const next = columns[columns.findIndex((other) => other.key === key()) + 1];
+            return column().grow && next && !next.grow ? { column: next, sign: -1 } : { column: column(), sign: 1 };
+          };
+          return (
+            <View style={cellBox(column())} class="flex-row">
+              <BaseButton
+                accessibilityLabel={column().title}
+                style={column().key === "name" ? { paddingStart: props.outline ? NAME_TEXT_OUTLINE : NAME_TEXT_FLAT } : undefined}
+                onPress={() => toggleSort((column().key === "folder" ? "name" : column().key) as SortKey)}
+                class={`flex-1 flex-row items-center gap-1 pe-2 ${column().key !== "name" ? "ps-2" : ""} ${column().end ? "justify-end" : ""}`}
+              >
+                {column().end && chevron()}
+                <Text class={`text-[13px] line-clamp-1 ${sorted() ? "text-foreground" : "text-muted-foreground"}`}>{column().title}</Text>
+                {!column().end && chevron()}
+              </BaseButton>
+              <View
+                accessibilityLabel={t("browser.resizeColumn")}
+                class="group w-1.5 items-center"
+                onStartShouldSetResponder={() => true}
+                onResponderGrant={(event) => {
+                  const { column, sign } = target();
+                  from = { x: event.pageX, key: column.key, width: column.width, sign };
+                  return true;
+                }}
+                onResponderMove={(event) => from && props.onResize(from.key, from.width + from.sign * (event.pageX - from.x))}
+                onResponderRelease={() => {
+                  from = null;
+                }}
+              >
+                <View class="my-1.5 w-px flex-1 bg-transparent group-hover:bg-border group-active:bg-primary" />
+              </View>
+            </View>
+          );
+        }}
+      </Each>
+    </View>
+  );
+}
+
+/** One row: its stripe or the selection behind it, and a cell per column. An outline indents the name by depth, the
+ * disclosure in the indent so the icons of one level line up whether they open or not. */
+function RowView(props: {
+  row: Row;
+  index: number;
+  selected: boolean;
+  /** The rows above and below are selected too: one selection, rounded at its ends only. */
+  joinsAbove: boolean;
+  joinsBelow: boolean;
+  /** While a folder opens or closes over it. */
+  opacity: AnimatedNode | undefined;
+  columns: Column[];
+  outline: boolean;
+  onPress: (event: { modifiers: { control: boolean; platform: boolean; shift: boolean }; clickCount: number }) => void;
+  onToggle: () => void;
+  /** Its context menu is opening. */
+  onMenu: () => void;
+  menu: () => JSX.Element;
+}) {
+  // A selected row is the accent: its text and icons turn to the accent's own ink.
+  const selected = () => props.selected;
+  const ink = (key: string) =>
+    selected() ? "text-selection-foreground" : key === "name" ? "text-foreground" : "text-muted-foreground";
+  const text = (key: string) => {
+    const row = props.row;
+    if (key === "folder") return row.folder;
+    if (key === "kind") return row.isDir ? t("browser.kind.folder") : row.kind;
+    if (key === "size") return formatSize(row.size);
+    // As the sidebar names them: `re_chunk_000`, a patch with its full name.
+    if (key === "pak") return row.pak.replace(/\.pak$/i, "");
+    return row.name;
+  };
+  const body = (
+    // Opaque under its stripe: a row moving down covers the rows fading in where a folder opened. The stripe and the
+    // selection are inset and rounded, as Finder's list.
+    <View
+      class="bg-background"
+      style={{ height: ROW_HEIGHT, paddingHorizontal: INSET, opacity: props.opacity ?? 1 }}
+      onPress={props.onPress}
+    >
+      <View
+        class={`flex-1 flex-row items-center ${selected() ? "bg-selection" : props.index % 2 ? "bg-stripe" : ""}`}
+        style={{
+          borderTopLeftRadius: selected() && props.joinsAbove ? 0 : RADIUS,
+          borderTopRightRadius: selected() && props.joinsAbove ? 0 : RADIUS,
+          borderBottomLeftRadius: selected() && props.joinsBelow ? 0 : RADIUS,
+          borderBottomRightRadius: selected() && props.joinsBelow ? 0 : RADIUS,
+        }}
+      >
+        <Each of={props.columns.map((column) => column.key)}>
+          {(key) => {
+            const column = () => byKey(props.columns, key());
+            return column().key === "name" ? (
+              <View
+                style={[cellBox(column()), { paddingStart: NAME_START + (props.outline ? props.row.depth * INDENT : 0) }]}
+                class="flex-row items-center gap-1.5 overflow-hidden pe-2"
+              >
+                <If when={props.outline}>
+                  <If when={props.row.isDir} else={<View class="w-3.5" />}>
+                    <BaseButton
+                      accessibilityLabel={props.row.expanded ? t("browser.collapse") : t("browser.expand")}
+                      onPress={props.onToggle}
+                      class="h-full w-3.5 items-center justify-center"
+                    >
+                      <View class={`${props.row.expanded ? "rotate-90" : ""} ${motionClass("transform", "fast")}`}>
+                        <Icon
+                          icon={ChevronRight}
+                          size={10}
+                          weight={2.5}
+                          tint={(selected() ? token("selection-foreground") : token("muted-foreground")) as string}
+                        />
+                      </View>
+                    </BaseButton>
+                  </If>
+                </If>
+                <Icon
+                  icon={props.row.isDir ? Folder : File}
+                  size={16}
+                  weight={1.5}
+                  tint={(selected() ? token("selection-foreground") : props.row.isDir ? token("primary") : token("muted-foreground")) as string}
+                />
+                <Text class={`flex-1 text-[13px] line-clamp-1 ${ink("name")}`}>{props.row.name}</Text>
+              </View>
+            ) : (
+              <View style={cellBox(column())} class="flex-row items-center overflow-hidden px-2">
+                <Text class={`flex-1 text-[13px] line-clamp-1 ${column().end ? "text-end" : ""} ${ink(column().key)}`}>
+                  {text(column().key)}
+                </Text>
+              </View>
+            );
+          }}
+        </Each>
+      </View>
+    </View>
+  );
+  const chrome = menuPopup();
+  return (
+    <ContextMenu
+      trigger={body}
+      onOpenChange={({ open }) => open && props.onMenu()}
+      popupStyle={chrome.popupStyle}
+      popupStartingStyle={chrome.popupStartingStyle}
+      popupEndingStyle={chrome.popupEndingStyle}
+      backdropStyle={chrome.backdropStyle}
+    >
+      {props.menu()}
+    </ContextMenu>
+  );
+}
+
+/** What a row's context menu offers for the selection; `node` is the row it opened on. */
+function RowMenu(props: { node: number; flat: boolean }) {
+  return (
+    <>
+      <ExportItems />
+      <MenuSeparator />
+      <ShortcutItem label={t("browser.copyPath")} keys={shortcutLabel("C")} onSelect={() => void copySelectedPaths()} />
+      <If when={props.flat}>
+        <ShortcutItem label={t("browser.showInFolder")} onSelect={() => reveal(props.node)} />
+      </If>
+    </>
+  );
+}
+
+const byKey = (columns: Column[], key: string) => columns.find((column) => column.key === key)!;
+
+/** A column's box in the title row and in each row: the name and folder columns share what is left over. */
+function cellBox(column: Column) {
+  return column.grow
+    ? { flexGrow: 1, flexShrink: 1, flexBasis: column.width, minWidth: MIN_COLUMN }
+    : { width: column.width, flexShrink: 0 };
+}
+
+/** A snapshot of a listing as the list reads it: rows fetched a block at a time, as they come into view. */
+type Snapshot = ReadonlyListSource<Row> & { readonly listing: Listing };
+/** Where rows came or went in the previous snapshot: at, removed, inserted. */
+type Splice = readonly [number, number, number];
+
+function snapshot(listing: Listing, splice: Splice | undefined): Snapshot {
+  const cache = new Map<number, Row>();
+  return {
+    listing,
+    length: listing.length,
+    at(index) {
+      let row = cache.get(index);
+      if (!row) {
+        const start = index - (index % BLOCK);
+        listing.rows(start, start + BLOCK).forEach((r, k) => cache.set(start + k, r));
+        row = cache.get(index)!;
+      }
+      return row;
+    },
+    spliceFrom: () => splice,
+  };
+}
+
+/** The push of a folder opening or closing: the rows past it move as one, its items fading out (they show by `fade`). */
+function pushing() {
+  return {
+    duration: motion.fast.duration,
+    update: { type: "bezier" as const, bezier: [...EASING_BEZIERS["ease-out"]] as [number, number, number, number] },
+    delete: {
+      type: "bezier" as const,
+      bezier: [...EASING_BEZIERS["ease-in"]] as [number, number, number, number],
+      property: "opacity" as const,
+      duration: motion.state.duration,
+    },
+  };
+}
+
+const enter = () => ({ duration: motion.fast.duration, timingFunction: EASINGS["ease-out"] });
+const exit = () => ({ duration: motion.state.duration, timingFunction: EASINGS["ease-in"] });
+
+/** The rows an edge passes over as a folder opens or closes, `span` of them shown at once. */
+type Fold = { from: number; to: number; span: number };
+
+type Column = { key: string; title: string; width: number; grow?: boolean; end?: boolean };
+
 /** A folder's listing; a search's, flat with the folder of each file; a pak's, flat with no pak column. */
 type Layout = "folder" | "search" | "pak";
+
+const NO_ROWS: readonly Row[] = [];
+/** Rows read from Rust in one call. */
+const BLOCK = 64;
+/** As Finder's list: 13-point text in rows half as tall again (a little more for CJK glyphs). */
+const ROW_HEIGHT = 22;
+/** The stripe and the selection sit this far in from the list's sides, with these corners. */
+const INSET = 10;
+const RADIUS = 5;
+/** Where a name cell's content starts, and where its text does (the name title lines up with it): past the
+ * disclosure (14) in an outline, and the icon (16), 6 apart. */
+const NAME_START = 4;
+const NAME_TEXT_OUTLINE = NAME_START + 14 + 6 + 16 + 6;
+const NAME_TEXT_FLAT = NAME_START + 16 + 6;
+/** How far each level of an outline is indented, in points. */
+const INDENT = 16;
+/** The narrowest a column is dragged to. */
+const MIN_COLUMN = 48;

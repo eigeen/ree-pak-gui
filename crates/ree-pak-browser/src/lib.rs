@@ -16,7 +16,7 @@ mod tree;
 
 pub use archive::{Archive, ArchiveError, FileInfo, LoadedPak};
 pub use discover::{DiscoverError, discover};
-pub use export::{ExportFailure, ExportProgress, ExportReport};
+pub use export::{ExportConflict, ExportFailure, ExportLayout, ExportOptions, ExportProgress, ExportReport};
 pub use inspect::{Compression, Details, FileDetails, FolderDetails, Location, Override, PakSummary, Preview};
 pub use query::{KindCount, PakCount, Query, QueryFilter, QueryResult, QuerySource, SearchSpec};
 pub use selection::Selection;

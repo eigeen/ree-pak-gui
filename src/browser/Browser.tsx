@@ -1,5 +1,5 @@
 // The browser of an open archive, in three panes: the sidebar's folders or paks, the listing with its search and
-// filters, and the inspector of what is selected. The task bar below shows a running export.
+// filters, and the inspector of what is selected.
 import { effect, keymap, signal, Text, token, untracked, View } from "nsh";
 import { t } from "nsh/i18n";
 
@@ -8,11 +8,11 @@ import { Input } from "@/components/ui/input";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@/components/ui/menu";
 import { ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { Button as BaseButton, Toggle } from "nsh/base";
-import { ChevronLeft, ChevronRight, Ellipsis, Folder, Icon, Search, type IconSource } from "@/lib/ui/icons";
+import { ChevronDown, ChevronLeft, ChevronRight, Ellipsis, Folder, Icon, Search, type IconSource } from "@/lib/ui/icons";
 import { colors } from "@/lib/ui/theme";
+import { openSettings } from "../settings/SettingsWindow";
 import { CaseSensitive, Download, Regex } from "../ui/glyphs";
 import { fades, sinks } from "../ui/press";
-import { Segmented } from "../ui/segmented";
 import { Capsule, CapsuleButton, CapsuleDivider } from "../ui/toolbar";
 import {
   canGoBack,
@@ -37,13 +37,12 @@ import {
   setSearchOptions,
 } from "../store";
 import { ArchiveCard } from "./ArchiveCard";
-import { ExportBar } from "./ExportBar";
+import { ExportItems } from "./ExportItems";
 import { FileTable } from "./FileTable";
 import { FilterMenus } from "./FilterMenus";
-import { archiveTitle, FolderTree } from "./FolderTree";
 import { Inspector } from "./Inspector";
 import { PakList } from "./PakList";
-import { formatCount, isSingular } from "./format";
+import { archiveTitle, formatCount, isSingular } from "./format";
 
 /** Where the listing is, always in view: every folder from the archive down, each a press away (the middle ones
  * fold into a menu when the trail is long); a pak's files or a search name themselves. Then how many items the
@@ -77,6 +76,7 @@ function Trail(props: { count: number }) {
     if ("pak" in place) return archive().pakSummaries()[place.pak]?.name ?? "";
     return t("search.title");
   };
+  const inTrail = () => "pak" in currentPlace() || folders().length > 1;
   const separator = () => <Icon icon={ChevronRight} size={12} tint={colors.mutedForeground} />;
   const step = (node: number) => (
     <>
@@ -113,9 +113,15 @@ function Trail(props: { count: number }) {
         {separator()}
       </If>
       <Each of={tail()}>{(node) => step(node())}</Each>
-      <Text class="shrink px-1.5 text-[15px] font-bold text-foreground line-clamp-1">{current()}</Text>
+      {/* At the end of a trail the place reads at the trail's size, its weight and ink set it apart, so the
+          steps share one baseline; alone it is the title. */}
+      <Text
+        class={`shrink px-1.5 text-foreground line-clamp-1 ${inTrail() ? "text-[13px] font-semibold" : "text-[15px] font-bold"}`}
+      >
+        {current()}
+      </Text>
       <View class="flex-1" />
-      <Text class="text-xs text-muted-foreground">
+      <Text class="text-[13px] text-muted-foreground">
         {selectionSize() > 0
           ? t("browser.selected", { count: formatCount(selectionSize()) })
           : isSingular(props.count)
@@ -191,9 +197,32 @@ function Toolbar(props: { count: number }) {
         <CapsuleButton icon={ChevronRight} label={t("browser.forward")} disabled={!canGoForward()} onPress={goForward} />
       </Capsule>
       <Trail count={props.count} />
-      <Button icon={Download} disabled={selectionSize() === 0 || isExporting()} onPress={() => void exportSelection()}>
-        {t("browser.export")}
-      </Button>
+      {/* Exports the selection as picked; the other way waits behind the chevron. The gap between the halves is the
+          toolbar showing through. */}
+      <View class="flex-row gap-px">
+        <Button
+          icon={Download}
+          class="rounded-e-none"
+          disabled={selectionSize() === 0 || isExporting()}
+          onPress={() => void exportSelection()}
+        >
+          {t("browser.export")}
+        </Button>
+        <Menu>
+          <MenuTrigger>
+            <Button
+              icon={ChevronDown}
+              class="w-7 rounded-s-none px-0"
+              accessibilityLabel={t("export.ways")}
+              tooltip={t("export.ways")}
+              disabled={selectionSize() === 0 || isExporting()}
+            />
+          </MenuTrigger>
+          <MenuContent align="end" minWidth={220}>
+            <ExportItems />
+          </MenuContent>
+        </Menu>
+      </View>
       <Menu>
         <MenuTrigger>
           <BaseButton accessibilityLabel={t("browser.more")} tooltip={t("browser.more")} class={`h-8 w-8 items-center justify-center rounded-md hover:bg-hover active:bg-pressed ${sinks()}`}>
@@ -204,6 +233,8 @@ function Toolbar(props: { count: number }) {
           <MenuItem onSelect={() => void openFolder()}>{t("welcome.openFolder")}</MenuItem>
           <MenuItem onSelect={() => void openPakFiles()}>{t("welcome.openPaks")}</MenuItem>
           <MenuSeparator />
+          <MenuItem onSelect={openSettings}>{t("settings.open")}</MenuItem>
+          <MenuSeparator />
           <MenuItem onSelect={closeArchive}>{t("browser.close")}</MenuItem>
         </MenuContent>
       </Menu>
@@ -211,33 +242,28 @@ function Toolbar(props: { count: number }) {
   );
 }
 
-type SidebarTab = "folders" | "paks";
-
+/** The archive, then where to look in it: all of its files (as folders), or the files one pak provides. */
 function Sidebar() {
-  const tab = signal<SidebarTab>("folders");
-  // Going to a folder or a pak shows its list; a search leaves the sidebar as it is.
-  effect(() => {
-    const place = currentPlace();
-    if ("folder" in place) tab.set("folders");
-    else if ("pak" in place) tab.set("paks");
-  });
+  const archive = () => currentArchive()!;
+  const browsing = () => currentFolder() != null;
   return (
     <View class="flex-1 gap-2.5 bg-sidebar pt-2.5">
-      <View class="gap-2.5 px-2.5">
+      <View class="px-2.5">
         <ArchiveCard />
-        <Segmented
-          label={t("sidebar.view")}
-          value={tab()}
-          options={[
-            { value: "folders", label: t("sidebar.folders") },
-            { value: "paks", label: t("sidebar.paks") },
-          ]}
-          onChange={(next) => tab.set(next)}
-        />
       </View>
-      <If when={tab() === "folders"} else={<PakList />}>
-        <FolderTree />
-      </If>
+      <View class="px-2.5">
+        <BaseButton
+          accessibilityLabel={t("sidebar.all")}
+          onPress={() => navigate(archive().root)}
+          class={`h-[30px] flex-row items-center gap-2 rounded-md px-2 hover:bg-hover active:bg-pressed ${fades()} ${browsing() ? "bg-sidebar-selected" : ""}`}
+        >
+          <Icon icon={Folder} size={16} weight={1.5} tint={(browsing() ? token("primary") : token("muted-foreground")) as string} />
+          <Text class="flex-1 text-[13px] font-medium text-foreground line-clamp-1">{t("sidebar.all")}</Text>
+          <Text class="text-xs text-muted-foreground">{formatCount(archive().row(archive().root)?.fileCount ?? 0)}</Text>
+        </BaseButton>
+      </View>
+      <Text class="px-[18px] pt-1 text-xs font-medium text-muted-foreground">{t("sidebar.paks")}</Text>
+      <PakList />
     </View>
   );
 }
@@ -255,6 +281,7 @@ export function Browser() {
       backspace: goUp,
       "mod+a": selectAll,
       "mod+e": () => void exportSelection(),
+      "mod+shift+e": () => void exportSelection("fullPath"),
     },
     { when: "notEditing" },
   );
@@ -275,13 +302,12 @@ export function Browser() {
             <SearchField />
             <FilterMenus />
           </View>
-          <FileTable onLength={(length) => count.set(length)} />
+          <FileTable onCount={(items) => count.set(items)} />
         </ResizablePanel>
         <ResizablePanel size={paneSizes()[2]} minSize={220} maxSize={560} fixed>
           <Inspector />
         </ResizablePanel>
       </ResizablePanelGroup>
-      <ExportBar class="justify-end bg-sidebar" />
     </View>
   );
 }

@@ -172,3 +172,11 @@ export function clearListState() {
   candidates.set([]);
   openRoot = null;
 }
+
+/** Removes the downloaded lists but the one in use (`keep`); resolves to the bytes freed. The catalog follows, so
+ * the lists removed show as not downloaded. */
+export async function clearListCache(keep: string | null): Promise<number> {
+  const freed = await FileLists.clearCache(keep ? [keep] : []);
+  catalog.set(await FileLists.catalog(false));
+  return freed;
+}

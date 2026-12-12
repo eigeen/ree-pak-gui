@@ -292,7 +292,8 @@ function bubbleColors(): string {
  * bubble's, so an app's ink class on the bubble reaches it.
  */
 function tooltipLabel(): TextStyle {
-  return { fontSize: font.size("detail"), lineHeight: font.lineHeight("detail") };
+  // Its words are often Chinese, which 12 points blur: the body size.
+  return { fontSize: font.size("body"), lineHeight: font.lineHeight("body") };
 }
 
 /** A `rich` bubble's heading: the label's type, a step heavier (`title`'s weight, 600). */

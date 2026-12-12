@@ -28,8 +28,7 @@ import {
   pickLocalList,
   rememberChoice,
 } from "../lists";
-import { archiveTitle } from "./FolderTree";
-import { formatSize } from "./format";
+import { archiveTitle, formatSize } from "./format";
 
 const sourceLabel = (choice: ListChoice) =>
   choice.source === "ours" ? t("lists.source.ours") : choice.source === "contentEditor" ? t("lists.source.contentEditor") : t("lists.source.local");
@@ -95,11 +94,11 @@ export function ArchiveCard() {
           <Text class={`text-[13px] line-clamp-1 ${toneClass[listStatus().tone]}`}>{listStatus().text}</Text>
           <View class="flex-row gap-3">
             <If when={naming()?.choiceId != null && naming()!.totalFiles > 0}>
-              <Text class="text-xs text-muted-foreground">{t("lists.coverage", { percent: coverage(naming()!) })}</Text>
+              <Text class="text-[13px] text-muted-foreground">{t("lists.coverage", { percent: coverage(naming()!) })}</Text>
             </If>
-            <Text class="text-xs text-muted-foreground">{t("browser.paks", { count: currentArchive()?.paks.length ?? 0 })}</Text>
+            <Text class="text-[13px] text-muted-foreground">{t("browser.paks", { count: currentArchive()?.paks.length ?? 0 })}</Text>
             <If when={listUpdate()}>
-              <Text class="text-xs font-medium text-accent-text">{t("lists.updateFound")}</Text>
+              <Text class="text-[13px] font-medium text-accent-text">{t("lists.updateFound")}</Text>
             </If>
           </View>
         </BaseButton>
@@ -138,7 +137,7 @@ function ListPanel(props: { close: () => void }) {
   return (
     <View class="gap-1">
       <If when={currentGame()}>
-        {(game) => <Text class="px-2 pt-1.5 pb-0.5 text-xs font-medium text-muted-foreground">{t("lists.forGame", { game: game().toUpperCase() })}</Text>}
+        {(game) => <Text class="px-2 pt-1.5 pb-0.5 text-[13px] font-medium text-muted-foreground">{t("lists.forGame", { game: game().toUpperCase() })}</Text>}
       </If>
       <Each of={choices()}>
         {(choice) => (
@@ -163,7 +162,7 @@ function ListPanel(props: { close: () => void }) {
         <Menu>
           <MenuTrigger>
             <BaseButton accessibilityLabel={t("lists.game")} class={`h-7 flex-row items-center gap-1 rounded-full bg-field px-3 hover:bg-hover active:bg-pressed ${sinks()}`}>
-              <Text class="text-xs text-foreground">{currentGame()?.toUpperCase() ?? t("lists.noGame")}</Text>
+              <Text class="text-[13px] text-foreground">{currentGame()?.toUpperCase() ?? t("lists.noGame")}</Text>
               <Icon icon={ChevronDown} size={12} tint={colors.mutedForeground} />
             </BaseButton>
           </MenuTrigger>
@@ -199,7 +198,7 @@ function ListPanel(props: { close: () => void }) {
         {(error) => (
           <View class="mt-1 gap-2 border-t border-border px-2 pt-2.5 pb-2">
             <Text class="text-[13px] text-destructive">{t("lists.failed")}</Text>
-            <Text class="text-xs text-muted-foreground">{error()}</Text>
+            <Text class="text-[13px] text-muted-foreground">{error()}</Text>
             <If when={lastChoice()}>
               <Button size="sm" variant="outline" onPress={() => void choose(lastChoice())}>{t("lists.retry")}</Button>
             </If>
@@ -239,7 +238,7 @@ function ChoiceRow(props: { label: string; note?: string; checked?: boolean; onP
       <View class="flex-1 gap-0.5">
         <Text class="text-[13px] text-foreground line-clamp-1">{props.label}</Text>
         <If when={props.note}>
-          <Text class="text-xs text-muted-foreground line-clamp-1">{props.note}</Text>
+          <Text class="text-[13px] text-muted-foreground line-clamp-1">{props.note}</Text>
         </If>
       </View>
     </BaseButton>

@@ -159,7 +159,7 @@ fn preserves_selection_and_anchor_only_if_source_and_filters_match() {
     picked.toggle(2);
     let prior = Some((&before, old.as_slice(), &picked));
 
-    let kept = after.selection(&new, prior);
+    let kept = archive.carry_selection(&after, &new, prior);
     let mut actual: Vec<_> = kept.iter().map(|row| new[row]).collect();
     actual.sort_unstable();
     let mut expected = vec![old[1], old[2]];
@@ -168,8 +168,8 @@ fn preserves_selection_and_anchor_only_if_source_and_filters_match() {
     assert_eq!(kept.anchor().map(|row| new[row]), Some(old[2]));
     let changed_source = Query::new(QuerySource::Pak(1), Some(before.filter.clone()));
     let changed_filter = Query::new(before.source.clone(), None);
-    assert_eq!(changed_source.selection(&new, prior).count(), 0);
-    assert_eq!(changed_filter.selection(&new, prior).count(), 0);
+    assert_eq!(archive.carry_selection(&changed_source, &new, prior).count(), 0);
+    assert_eq!(archive.carry_selection(&changed_filter, &new, prior).count(), 0);
 }
 
 fn timed_query(archive: &Archive, query: &Query) -> (usize, Duration) {
@@ -253,4 +253,45 @@ fn dd2_workbench_benchmark() {
         warm.elapsed()
     );
     assert!(preview.truncated);
+}
+
+#[test]
+fn an_outline_lists_opened_folders_under_themselves_sorted_per_level() {
+    let (_dir, archive) = fixture();
+    let natives = archive.resolve("natives").unwrap();
+    let ui = archive.resolve("natives/UI").unwrap();
+    let sub = archive.resolve("natives/UI/Sub").unwrap();
+    let tex = Some(QueryFilter {
+        kinds: vec!["tex".into()],
+        paks: vec![],
+    });
+    let closed = Query::new(QuerySource::Folder(natives), tex.clone());
+    let opened = Query::new(QuerySource::Folder(natives), tex).with_expanded(vec![sub, ui]);
+
+    let result = archive.query(&opened, SortKey::Name, false).unwrap();
+    let rows: Vec<_> = result.nodes.iter().map(|&id| archive.path(id)).zip(result.depths.iter().copied()).collect();
+    assert_eq!(
+        rows,
+        [
+            ("natives/UI".to_owned(), 0),
+            ("natives/UI/Sub".to_owned(), 1),
+            ("natives/UI/Sub/icon.tex.2".to_owned(), 2),
+            ("natives/UI/Icon.tex.1".to_owned(), 1),
+            ("natives/UI/Other.tex.1".to_owned(), 1),
+            ("natives/UIExtra".to_owned(), 0),
+        ]
+    );
+
+    let before = archive.query(&closed, SortKey::Name, false).unwrap().nodes;
+    let mut picked = Selection::new(before.len());
+    picked.select_only(1);
+    let kept = archive.carry_selection(&opened, &result.nodes, Some((&closed, before.as_slice(), &picked)));
+    assert_eq!(kept.iter().map(|row| result.nodes[row]).collect::<Vec<_>>(), [before[1]]);
+
+    // Closing UI around its selected file selects UI.
+    let mut inner = Selection::new(result.nodes.len());
+    inner.select_only(2);
+    let reclosed = archive.carry_selection(&closed, &before, Some((&opened, result.nodes.as_slice(), &inner)));
+    assert_eq!(reclosed.iter().map(|row| before[row]).collect::<Vec<_>>(), [ui]);
+    assert_eq!(reclosed.anchor().map(|row| before[row]), Some(ui));
 }

@@ -1,11 +1,12 @@
 // The app's state: the open archive and where the browser is in it. Rust owns the archive, its listings and their
 // selections; this module owns the screen state (place, history, filter, sort), mirrors the selection's count, and
 // holds the functions that change them. A place is what the listing shows: a folder, one pak's files, or a search.
-import { batch, signal } from "nsh";
+import { batch, Clipboard, signal, Storage } from "nsh";
 import {
   Archive,
   Desktop,
   type Export,
+  type ExportLayout,
   type ExportStatus,
   type ExportSummary,
   type ListChoice,
@@ -43,6 +44,11 @@ const focusRequest = signal<{ row: number; select: boolean } | null>(null);
 const pendingFocus = signal<number | null>(null);
 /** What was selected in each visited folder, restored when going back to it. */
 const focusMemory = new Map<number, number>();
+/** The folders opened in place in each visited folder's listing, kept while the archive is open. */
+const expansions = signal(new Map<number, readonly number[]>());
+/** Set while a folder opens or closes in place: the next listing keeps the scroll, and the keyboard cursor follows the
+ * selection only when asked (the arrow keys, or a selection that passed to the folder closed around it). */
+let reshape: { follow: boolean } | null = null;
 
 export const currentArchive = () => archive();
 export const isOpening = () => opening();
@@ -53,6 +59,12 @@ export const currentFolder = () => {
   const current = place();
   return "folder" in current ? current.folder : null;
 };
+/** The folders opened in place in the folder on screen; none for a pak's files or a search. */
+export const currentExpanded = (): readonly number[] => {
+  const folder = currentFolder();
+  return folder == null ? NONE : (expansions().get(folder) ?? NONE);
+};
+const NONE: readonly number[] = [];
 export const currentFilter = () => filter();
 export const currentSearchOptions = () => searchOptions();
 export const canGoBack = () => backStack().length > 0;
@@ -90,7 +102,7 @@ export async function openPaths(paths: string[]) {
 
 /** Asks for a game folder and opens it. */
 export async function openFolder() {
-  const folder = await Desktop.pickFolder();
+  const folder = await Desktop.pickFolder(null);
   if (folder) await openPaths([folder]);
 }
 
@@ -104,6 +116,7 @@ export async function openPakFiles() {
 function show(next: Archive, node: number) {
   focusMemory.clear();
   batch(() => {
+    expansions.set(new Map());
     archive.set(next);
     place.set({ folder: node });
     filter.set(null);
@@ -137,6 +150,7 @@ export async function applyListUpdate() {
 export function closeArchive() {
   clearListState();
   batch(() => {
+    expansions.set(new Map());
     archive.set(null);
     filter.set(null);
     backStack.set([]);
@@ -146,6 +160,7 @@ export function closeArchive() {
 }
 
 function moveTo(next: Place, focus: number | null) {
+  reshape = null;
   const from = currentFolder();
   const first = listing()?.firstSelected();
   if (from != null && first != null) focusMemory.set(from, first);
@@ -280,6 +295,16 @@ export const dropListing = () => setListing(null);
 /** Puts a freshly loaded listing on screen. A re-sort keeps its selection (Rust carried it over by node), and the
  * keyboard cursor goes to the anchor; a folder just entered selects where we came from, else starts at the top. */
 export function showListing(next: Listing) {
+  const reshaped = reshape;
+  reshape = null;
+  if (reshaped) {
+    const anchor = next.anchorRow;
+    batch(() => {
+      setListing(next);
+      if (reshaped.follow && anchor != null) focusRequest.set({ row: anchor, select: next.selectedCount === 1 });
+    });
+    return;
+  }
   const focus = takePendingFocus();
   const row = focus == null ? null : next.selectNode(focus);
   const kept = row == null ? next.anchorRow : null;
@@ -308,7 +333,7 @@ export const inspectedNode = () => {
 /** Selects one row. A plain press reports both a selection change and a press; the second is a no-op. */
 export const selectRow = (row: number) => {
   const current = listing();
-  if (current && selectedCount() === 1 && current.anchorRow === row) return;
+  if (current && selectedCount() === 1 && current.anchorRow === row && current.isSelected(row)) return;
   changeSelection((l) => l.select(row));
 };
 export const toggleRow = (row: number) => changeSelection((l) => l.toggle(row));
@@ -318,6 +343,9 @@ export const clearSelection = () => changeSelection((l) => l.clearSelection());
 
 export type ExportState =
   | { phase: "choosing" }
+  /** Asking which existing files to replace: `count` conflicts, read from `job`. */
+  | { phase: "conflicts"; job: Export; count: number }
+  /** `status` is `null` while the destination is looked over. */
   | { phase: "running"; job: Export; status: ExportStatus | null }
   | { phase: "done"; summary: ExportSummary }
   | { phase: "failed"; error: string };
@@ -326,28 +354,62 @@ const exportState = signal<ExportState | null>(null);
 export const currentExport = () => exportState();
 export const isExporting = () => {
   const phase = exportState()?.phase;
-  return phase === "choosing" || phase === "running";
+  return phase === "choosing" || phase === "conflicts" || phase === "running";
 };
 
-/** Exports what is selected now: the selection is frozen before asking where to, then written in the background. */
-export async function exportSelection() {
+/** The folder the last export went to, where the next one's folder picker starts. */
+const EXPORT_FOLDER_KEY = "exportFolder";
+/** Hears the conflict dialog's answer: the conflicts to leave as they are, or `null` to stop. */
+let answerConflicts: ((skip: number[] | null) => void) | null = null;
+
+/** Exports what is selected now: the selection is frozen before asking where to; existing files it would replace
+ * are asked about once, before anything is written; then it writes in the background. */
+export async function exportSelection(layout: ExportLayout = "selection") {
   const current = listing();
   if (current == null || selectedCount() === 0 || isExporting()) return;
-  const job = current.exportSelection();
+  const job = current.exportSelection(layout);
   const before = exportState();
   exportState.set({ phase: "choosing" });
   try {
-    const dest = await Desktop.pickFolder();
+    const dest = await Desktop.pickFolder(await Storage.getItem(EXPORT_FOLDER_KEY).catch(() => null));
     if (dest == null) {
       exportState.set(before);
       return;
     }
+    Storage.setItem(EXPORT_FOLDER_KEY, dest).catch((error) => console.error("export: folder not kept", error));
     exportState.set({ phase: "running", job, status: null });
-    const summary = await job.run(dest, (status) => exportState.set({ phase: "running", job, status }));
+    const count = await job.scan(dest);
+    // Cancelled while scanning, or in the conflict dialog: nothing was written.
+    const skip = count == null ? null : count > 0 ? await askConflicts(job, count) : [];
+    if (skip == null) {
+      exportState.set(before);
+      return;
+    }
+    exportState.set({ phase: "running", job, status: null });
+    const summary = await job.run(dest, skip, (status) => exportState.set({ phase: "running", job, status }));
     exportState.set({ phase: "done", summary });
   } catch (error) {
     exportState.set({ phase: "failed", error: error instanceof Error ? error.message : String(error) });
   }
+}
+
+function askConflicts(job: Export, count: number) {
+  return new Promise<number[] | null>((resolve) => {
+    answerConflicts = (skip) => {
+      answerConflicts = null;
+      resolve(skip);
+    };
+    exportState.set({ phase: "conflicts", job, count });
+  });
+}
+
+/** The conflict dialog's answer: the conflicts (by index) to leave as they are, or `null` to stop the export. */
+export const resolveConflicts = (skip: number[] | null) => answerConflicts?.(skip);
+
+/** Copies the archive paths of the selected rows, one per line. */
+export async function copySelectedPaths() {
+  const paths = listing()?.selectedPaths() ?? [];
+  if (paths.length > 0) await Clipboard.writeText(paths.join("\n"));
 }
 
 export function cancelExport() {
@@ -356,3 +418,15 @@ export function cancelExport() {
 }
 
 export const dismissExport = () => exportState.set(null);
+
+/** Opens folder `node` in place in the folder on screen, or closes it; its own opened folders stay as they were.
+ * `follow` moves the keyboard cursor to the selection once the listing changes. */
+export function setExpanded(node: number, open: boolean, follow = false) {
+  const folder = currentFolder();
+  if (folder == null) return;
+  const now = currentExpanded();
+  if (now.includes(node) === open) return;
+  const next = open ? [...now, node] : now.filter((n) => n !== node);
+  reshape = { follow };
+  expansions.update((all) => new Map(all).set(folder, next));
+}

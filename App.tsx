@@ -1,30 +1,27 @@
-import { mount } from "nsh";
+import { keymap, mount, View } from "nsh";
 import { Window } from "nsh/desktop";
 
-import { View } from "nsh";
-
 import { Browser } from "./src/browser/Browser";
-import { ExportBar } from "./src/browser/ExportBar";
+import { ConflictDialog } from "./src/browser/ConflictDialog";
+import { ExportToast } from "./src/browser/ExportToast";
 import { loadLists } from "./src/lists";
+import { openSettings, SettingsWindow } from "./src/settings/SettingsWindow";
+import { loadSettings } from "./src/settings/store";
 import { currentArchive } from "./src/store";
 import { Welcome } from "./src/Welcome";
 
-/** The browser or the welcome screen; the browser's task bar shows a running export, and after closing the archive
- * its bar stays below the welcome screen, so it can still be stopped. */
+/** The browser or the welcome screen. An export's capsule floats over either, so one still running after the archive
+ * closes can be stopped. */
 function App() {
+  keymap.bind("mod+,", openSettings);
   return (
     <View class="flex-1 bg-background">
-      <If
-        when={currentArchive()}
-        else={
-          <>
-            <Welcome />
-            <ExportBar />
-          </>
-        }
-      >
+      <SettingsWindow />
+      <ConflictDialog />
+      <If when={currentArchive()} else={<Welcome />}>
         <Browser />
       </If>
+      <ExportToast />
     </View>
   );
 }
@@ -32,8 +29,13 @@ function App() {
 // The list control reports a failure when a folder is opened; nothing to show before that.
 loadLists().catch(() => {});
 
-mount(() => (
-  <Window id="main" defaultSize={{ width: 1280, height: 800 }}>
-    {App}
-  </Window>
-));
+// The saved appearance and language apply before the first frame.
+loadSettings()
+  .catch((error) => console.error("settings: not loaded", error))
+  .finally(() =>
+    mount(() => (
+      <Window id="main" defaultSize={{ width: 1280, height: 800 }}>
+        {App}
+      </Window>
+    )),
+  );

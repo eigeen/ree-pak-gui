@@ -29,9 +29,13 @@ pub struct Desktop;
 
 #[module]
 impl Desktop {
-    /// Asks for a game folder; `null` when cancelled.
-    pub async fn pick_folder() -> Result<Option<String>, String> {
-        let picked = pick_paths(OpenDialog::folders()).await?;
+    /// Asks for a folder, showing `start` first when given; `null` when cancelled.
+    pub async fn pick_folder(start: Option<String>) -> Result<Option<String>, String> {
+        let dialog = match start {
+            Some(start) => OpenDialog::folders().directory(start),
+            None => OpenDialog::folders(),
+        };
+        let picked = pick_paths(dialog).await?;
         Ok(picked.and_then(|paths| paths.into_iter().next()).map(display))
     }
 
@@ -88,20 +92,12 @@ pub struct Row {
     pub file_count: f64,
     /// The file name of the pak providing a file, empty for folders.
     pub pak: String,
-    pub selected: bool,
     /// The containing archive path for flat lists; empty for folder lists.
     pub folder: String,
-}
-
-/// A folder as the sidebar's tree shows it.
-#[derive(Debug, Clone, PartialEq, JsObject)]
-pub struct Folder {
-    pub node: u32,
-    pub name: String,
-    /// The files under it, at any depth.
-    pub file_count: f64,
-    /// It holds folders of its own, so it expands.
-    pub has_folders: bool,
+    /// How deep the row is in a folder listing's outline: 0 for the folder's own items.
+    pub depth: u32,
+    /// A folder opened in place, its items listed under it.
+    pub expanded: bool,
 }
 
 /// A set of paks opened as one read-only tree.
@@ -187,22 +183,15 @@ impl Archive {
         row(&self.inner, node, false)
     }
 
-    /// The folders directly under `dir`, by name.
-    pub fn folders(&self, dir: u32) -> Vec<Folder> {
-        self.inner.folders(dir).into_iter().filter_map(|node| {
-            let info = self.inner.info(node)?;
-            let has_folders = self.inner.has_folders(node);
-            Some(Folder { node, name: info.name, file_count: info.file_count as f64, has_folders })
-        }).collect()
-    }
-
-    /// Returns a folder, search, or pak listing. The same source and filter keep their selection.
+    /// Returns a folder, search, or pak listing; a folder listing shows the `expanded` folders opened in place. The
+    /// same source and filter keep their selection.
     pub async fn query(
         this: Instance<Self>,
         source: QuerySource,
         filter: Option<QueryFilter>,
         sort: SortKey,
         descending: bool,
+        expanded: Vec<u32>,
         keep: Option<Instance<Listing>>,
     ) -> Result<Listing, String> {
         let archive = this.with(|a| Arc::clone(&a.inner));
@@ -212,10 +201,10 @@ impl Archive {
                     .then(|| (listing.query.clone(), Arc::clone(&listing.nodes), listing.selection.clone()))
             })
         });
-        let query = browser::Query::new(source.into(), filter.map(Into::into));
+        let query = browser::Query::new(source.into(), filter.map(Into::into)).with_expanded(expanded);
         blocking(move || -> Result<Listing, String> {
             let result = archive.query(&query, sort.into(), descending).map_err(|error| error.to_string())?;
-            let selection = query.selection(&result.nodes, previous.as_ref()
+            let selection = archive.carry_selection(&query, &result.nodes, previous.as_ref()
                 .map(|(query, nodes, selection)| (query, nodes.as_slice(), selection)));
             let kind_counts = result.kind_counts.into_iter().map(|count| KindCount {
                 kind: count.kind, count: count.count as f64,
@@ -223,7 +212,15 @@ impl Archive {
             let pak_counts = result.pak_counts.into_iter().map(|count| PakCount {
                 pak: count.pak, count: count.count as f64,
             }).collect();
-            Ok(Listing { archive, query, nodes: Arc::new(result.nodes), selection, kind_counts, pak_counts })
+            Ok(Listing {
+                archive,
+                query,
+                nodes: Arc::new(result.nodes),
+                depths: result.depths,
+                selection,
+                kind_counts,
+                pak_counts,
+            })
         })
         .await
         .map_err(|e| e.to_string())?
@@ -253,6 +250,8 @@ pub struct Listing {
     archive: Arc<browser::Archive>,
     query: browser::Query,
     nodes: Arc<Vec<u32>>,
+    /// Each row's depth in a folder listing's outline; empty for flat listings.
+    depths: Vec<u16>,
     selection: browser::Selection,
     kind_counts: Vec<KindCount>,
     pak_counts: Vec<PakCount>,
@@ -264,6 +263,15 @@ impl Listing {
     #[getter]
     pub fn length(&self) -> u32 {
         self.nodes.len() as u32
+    }
+
+    /// How many items the place holds: for a folder, its own, not those of the folders opened in it.
+    #[getter]
+    pub fn item_count(&self) -> u32 {
+        if self.depths.is_empty() {
+            return self.nodes.len() as u32;
+        }
+        self.depths.iter().filter(|&&depth| depth == 0).count() as u32
     }
 
     /// Whether the rows are a flat result set with containing folder paths.
@@ -300,11 +308,18 @@ impl Listing {
         let start = (start as usize).min(end);
         (start..end)
             .filter_map(|index| {
-                let mut row = row(&self.archive, self.nodes[index], self.query.flat())?;
-                row.selected = self.selection.contains(index);
+                let node = self.nodes[index];
+                let mut row = row(&self.archive, node, self.query.flat())?;
+                row.depth = self.depths.get(index).copied().unwrap_or(0).into();
+                row.expanded = row.is_dir && self.query.is_expanded(node);
                 Some(row)
             })
             .collect()
+    }
+
+    /// Whether row `index` is selected.
+    pub fn is_selected(&self, index: u32) -> bool {
+        self.selection.contains(index as usize)
     }
 
     /// The first selected node, to select again when coming back to this folder.
@@ -342,6 +357,24 @@ impl Listing {
         0
     }
 
+    /// The row of `node`, `null` when the listing does not show it.
+    pub fn row_of(&self, node: u32) -> Option<u32> {
+        self.nodes.iter().position(|&n| n == node).map(|index| index as u32)
+    }
+
+    /// The row of the folder opened in place that row `index` is listed under, `null` at the outline's top level.
+    pub fn parent_row(&self, index: u32) -> Option<u32> {
+        let depth = *self.depths.get(index as usize)?;
+        self.depths[..index as usize].iter().rposition(|&d| d < depth).map(|row| row as u32)
+    }
+
+    /// The end of the rows listed under row `index` (a folder opened in place): `index + 1` when there are none.
+    pub fn subtree_end(&self, index: u32) -> u32 {
+        let Some(&depth) = self.depths.get(index as usize) else { return index + 1 };
+        let after = &self.depths[index as usize + 1..];
+        index + 1 + after.iter().position(|&d| d <= depth).unwrap_or(after.len()) as u32
+    }
+
     /// Selects `node` alone; returns its row, `null` when it is not in this folder.
     pub fn select_node(&mut self, node: u32) -> Option<u32> {
         let index = self.nodes.iter().position(|&n| n == node)?;
@@ -349,15 +382,53 @@ impl Listing {
         Some(index as u32)
     }
 
-    /// Freezes the selected rows for a later call to `run`.
-    pub fn export_selection(&self) -> Export {
+    /// The archive paths of the selected rows, in listing order.
+    pub fn selected_paths(&self) -> Vec<String> {
+        self.selection.iter().map(|index| self.archive.path(self.nodes[index])).collect()
+    }
+
+    /// Freezes the selected rows for a later call to `scan` and `run`.
+    pub fn export_selection(&self, layout: ExportLayout) -> Export {
         Export {
             archive: Arc::clone(&self.archive),
             nodes: Arc::clone(&self.nodes),
             selection: Some(self.selection.clone()),
+            layout,
+            conflicts: Arc::default(),
             progress: Arc::default(),
         }
     }
+}
+
+/// Where the selected items go under the destination.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PropEnum)]
+pub enum ExportLayout {
+    /// Each at the destination's top.
+    #[default]
+    Selection,
+    /// Under the folders it is in within the archive.
+    FullPath,
+}
+
+impl From<ExportLayout> for browser::ExportLayout {
+    fn from(layout: ExportLayout) -> Self {
+        match layout {
+            ExportLayout::Selection => browser::ExportLayout::Selection,
+            ExportLayout::FullPath => browser::ExportLayout::FullPath,
+        }
+    }
+}
+
+/// A file at the destination that an export would replace.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct ExportConflict {
+    /// Relative to the destination.
+    pub path: String,
+    /// The archive file's size.
+    pub size: f64,
+    pub existing_size: f64,
+    /// When the existing file last changed, in milliseconds since 1970; `null` when the system does not say.
+    pub existing_modified: Option<f64>,
 }
 
 /// How far an export is.
@@ -386,6 +457,8 @@ pub struct ExportSummary {
     pub failed_count: f64,
     /// A limited sample of failures.
     pub failures: Vec<ExportFailure>,
+    /// Files left as they were (`run`'s `skip`).
+    pub skipped: f64,
     pub cancelled: bool,
     /// Where the files went.
     pub dest: String,
@@ -397,6 +470,9 @@ pub struct Export {
     archive: Arc<browser::Archive>,
     nodes: Arc<Vec<u32>>,
     selection: Option<browser::Selection>,
+    layout: ExportLayout,
+    /// What the last `scan` found, which `run`'s `skip` indexes.
+    conflicts: Arc<Vec<browser::ExportConflict>>,
     progress: Arc<browser::ExportProgress>,
 }
 
@@ -405,23 +481,76 @@ const PROGRESS_INTERVAL: Duration = Duration::from_millis(150);
 
 #[class]
 impl Export {
-    /// Writes the files, calling `onProgress` while it does; resolves when done or cancelled.
+    /// Looks for files at `dest` that the export would replace; resolves to how many, read with `conflicts`, or to
+    /// null once `cancel` stops it.
+    pub async fn scan(this: Instance<Self>, dest: String) -> Result<Option<f64>, String> {
+        let (archive, nodes, selection, layout, progress) = this
+            .with(|export| {
+                export.selection.clone().map(|selection| {
+                    (Arc::clone(&export.archive), Arc::clone(&export.nodes), selection, export.layout, Arc::clone(&export.progress))
+                })
+            })
+            .ok_or("This export has already started")?;
+        let found = blocking(move || {
+            archive.export_conflicts(selection.iter().map(|index| nodes[index]), &PathBuf::from(dest), layout.into(), &progress)
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+        let Some(found) = found else { return Ok(None) };
+        let count = found.len() as f64;
+        this.with_mut(|export| export.conflicts = Arc::new(found));
+        Ok(Some(count))
+    }
+
+    /// The conflicts `start` to `end` that the last `scan` found.
+    pub fn conflicts(&self, start: u32, end: u32) -> Vec<ExportConflict> {
+        let end = (end as usize).min(self.conflicts.len());
+        let start = (start as usize).min(end);
+        self.conflicts[start..end]
+            .iter()
+            .map(|conflict| ExportConflict {
+                path: conflict.path.clone(),
+                size: conflict.size as f64,
+                existing_size: conflict.existing_size as f64,
+                existing_modified: conflict
+                    .existing_modified
+                    .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map(|since| since.as_millis() as f64),
+            })
+            .collect()
+    }
+
+    /// Writes the files, leaving the conflicts at the indexes in `skip` as they are and replacing the others, and
+    /// calling `onProgress` while it does; resolves when done or cancelled. A file found in a target's place that
+    /// `scan` did not list stays, and its file fails.
     pub async fn run(
         this: Instance<Self>,
         dest: String,
+        skip: Vec<u32>,
         #[args(status)] on_progress: Callback<ExportStatus>,
     ) -> Result<ExportSummary, String> {
-        let (archive, nodes, selection, progress) = this
+        let (archive, nodes, selection, options, progress) = this
             .with_mut(|export| {
                 export.selection.take().map(|selection| {
-                    (Arc::clone(&export.archive), Arc::clone(&export.nodes), selection, Arc::clone(&export.progress))
+                    let mut kept = vec![false; export.conflicts.len()];
+                    for &index in &skip {
+                        if let Some(flag) = kept.get_mut(index as usize) {
+                            *flag = true;
+                        }
+                    }
+                    let nodes_where = |keep: bool| export.conflicts.iter().zip(&kept).filter(move |&(_, &k)| k == keep).map(|(c, _)| c.node);
+                    let (skip, replace) = (nodes_where(true).collect(), nodes_where(false).collect());
+                    let options = browser::ExportOptions { layout: export.layout.into(), skip, replace };
+                    export.conflicts = Arc::default();
+                    (Arc::clone(&export.archive), Arc::clone(&export.nodes), selection, options, Arc::clone(&export.progress))
                 })
             })
             .ok_or("This export has already started")?;
         let dest = PathBuf::from(dest);
         let counters = Arc::clone(&progress);
         let target = dest.clone();
-        let task = blocking(move || archive.export(selection.iter().map(|index| nodes[index]), &target, &counters));
+        let task =
+            blocking(move || archive.export(selection.iter().map(|index| nodes[index]), &target, &options, &counters));
         while !task.is_finished() {
             timer(PROGRESS_INTERVAL).await;
             if !task.is_finished() {
@@ -434,12 +563,13 @@ impl Export {
             bytes: report.bytes as f64,
             failed_count: report.failed_count as f64,
             failures: report.failures.into_iter().map(|f| ExportFailure { path: f.path, error: f.error }).collect(),
+            skipped: report.skipped as f64,
             cancelled: report.cancelled,
             dest: display(dest),
         })
     }
 
-    /// Stops after the files being written; their partial copies are removed.
+    /// Stops the scan, or the export after the files being written; their partial copies are removed.
     pub fn cancel(&self) {
         self.progress.cancel();
     }
@@ -473,7 +603,8 @@ fn row(archive: &browser::Archive, node: u32, flat: bool) -> Option<Row> {
         size: info.size as f64,
         file_count: info.file_count as f64,
         pak,
-        selected: false,
         folder,
+        depth: 0,
+        expanded: false,
     })
 }
