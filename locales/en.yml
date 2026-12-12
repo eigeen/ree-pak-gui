@@ -96,6 +96,8 @@ sidebar:
 search:
   label: Search
   placeholder: Search files, or enter a path and press Return
+  filterPlaceholder: Filter this folder, or enter a path and press Return
+  wholeArchive: Search the whole archive, flat
   title: Search Results
   caseSensitive: Match Case
   regex: Regular Expression
@@ -212,3 +214,7 @@ pack:
   reading: Reading…
   summary: "%{count} files"
   write: Pack To…
+find:
+  label: Find
+  close: Close
+  none: No matches

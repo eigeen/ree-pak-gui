@@ -21,7 +21,7 @@ use ree_pak_browser as browser;
 
 use file_lists::{FileListFetch, FileLists, ReadyList};
 use texture::{Channels, Texture, TextureImage};
-use workbench::{Details, KindCount, PakCount, PakSummary, Preview, QueryFilter, QuerySource};
+use workbench::{Details, FindResult, KindCount, PakCount, PakSummary, Preview, QueryFilter, QuerySource};
 
 #[native_module("ree-native")]
 fn native(registry: &mut Registry) {
@@ -243,6 +243,7 @@ impl Archive {
                 archive,
                 query,
                 nodes: Arc::new(result.nodes),
+                matched_folders: result.matched_folders,
                 depths: result.depths,
                 selection,
                 kind_counts,
@@ -298,6 +299,7 @@ pub struct Listing {
     nodes: Arc<Vec<u32>>,
     /// Each row's depth in a folder listing's outline; empty for flat listings.
     depths: Vec<u16>,
+    matched_folders: browser::MatchedFolders,
     selection: browser::Selection,
     kind_counts: Vec<KindCount>,
     pak_counts: Vec<PakCount>,
@@ -326,14 +328,25 @@ impl Listing {
         self.query.flat()
     }
 
-    /// File types in the unfiltered source, most frequent first.
+    /// File types in the source (after intersection when filtering by text), most frequent first.
     pub fn kind_counts(&self) -> Vec<KindCount> {
         self.kind_counts.clone()
     }
 
-    /// Providing paks in the unfiltered source, most frequent first.
+    /// Providing paks in the source (after intersection when filtering by text), most frequent first.
     pub fn pak_counts(&self) -> Vec<PakCount> {
         self.pak_counts.clone()
+    }
+
+    /// Folder paths to open for text matches, or null when over the expansion budget.
+    pub fn matched_folders(&self, limit: u32) -> Option<Vec<u32>> {
+        self.matched_folders.collect(&self.archive, limit)
+    }
+
+    /// First matching row indices and the full hit count in this outline.
+    pub fn find(&self, text: String, limit: u32) -> FindResult {
+        let (rows, total) = self.archive.find_rows(&self.nodes, &text, limit);
+        FindResult { rows, total }
     }
 
     /// How many rows are selected.

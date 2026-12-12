@@ -10,7 +10,7 @@ use ree_pak_core::pakfile::{MmapFile, PakFile, PakReader};
 use ree_pak_core::utf16_hash::{Utf16HashExt, Utf16LeString};
 use rustc_hash::FxHashMap;
 
-use crate::query::PathIndex;
+use crate::query::{PathIndex, TextCache};
 use crate::tree::{FileSlot, NodeId, NodeKind, ROOT, Tree, TreeBuilder};
 use crate::PakSummary;
 
@@ -100,6 +100,7 @@ pub struct Archive {
     tree: Tree,
     by_hash: FxHashMap<u64, NodeId>,
     named_files: usize,
+    pub(crate) text_cache: TextCache,
     pub(crate) path_index: OnceLock<PathIndex>,
 }
 
@@ -153,7 +154,7 @@ impl Archive {
             by_hash.insert(hash, node);
         }
 
-        Self { source, tree: builder.finish(), by_hash, named_files, path_index: OnceLock::new() }
+        Self { source, tree: builder.finish(), by_hash, named_files, text_cache: TextCache::default(), path_index: OnceLock::new() }
     }
 
     /// Named and total winning files, independent of how many pak entries were overridden.

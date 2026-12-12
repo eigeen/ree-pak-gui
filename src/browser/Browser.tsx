@@ -4,15 +4,16 @@ import { effect, keymap, signal, Text, token, untracked, View } from "nsh";
 import { t } from "nsh/i18n";
 
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@/components/ui/menu";
 import { openPack } from "../pack/PackDialog";
 import { ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
-import { Button as BaseButton, Toggle } from "nsh/base";
+import { Button as BaseButton, Input, Toggle } from "nsh/base";
 import { ChevronDown, ChevronLeft, ChevronRight, Ellipsis, Folder, Icon, Search, type IconSource } from "@/lib/ui/icons";
+import { focusRingClass } from "@/lib/ui/feedback";
+import { fieldText, fieldTextClass } from "@/lib/ui/field-look";
 import { colors } from "@/lib/ui/theme";
 import { openSettings } from "../settings/SettingsWindow";
-import { CaseSensitive, Download, LayoutGrid, List, Regex } from "../ui/glyphs";
+import { CaseSensitive, Download, LayoutGrid, List, Regex, Sliders } from "../ui/glyphs";
 import { fades, sinks } from "../ui/press";
 import { Capsule, CapsuleButton, CapsuleDivider } from "../ui/toolbar";
 import {
@@ -25,6 +26,8 @@ import {
   currentPlace,
   currentView,
   currentSearchOptions,
+  currentSearchMode,
+  currentTextFilter,
   goBack,
   goForward,
   goToPath,
@@ -38,6 +41,7 @@ import {
   selectAll,
   selectionSize,
   setSearchOptions,
+  setSearchMode,
   setView,
   viewerState,
   type ViewMode,
@@ -144,23 +148,25 @@ function Trail(props: { count: number }) {
 /** Folders the trail shows before folding the middle ones into a menu. */
 const TRAIL_MAX = 5;
 
-/** Searches the archive as the user types; Return on a path the archive has goes there instead. */
+/** Filters the folder on screen, or searches the whole archive, as the user types; Return on a path the archive has goes
+ * there instead. */
 function SearchField() {
   const draft = signal("");
   // The field shows the search on screen, and empties when the listing is no longer one.
   effect(() => {
     const place = currentPlace();
-    untracked(() => draft.set("search" in place ? place.search.text : ""));
+    const filterText = currentTextFilter();
+    untracked(() => draft.set("search" in place ? place.search.text : filterText));
   });
   const options = currentSearchOptions;
   return (
-    <View class="h-8 flex-1 flex-row items-center rounded-full bg-field ps-3 pe-1">
+    <View class={`h-8 flex-1 flex-row items-center rounded-full bg-field ps-3 pe-1 ${focusRingClass("focus-within")}`}>
       <Icon icon={Search} size={14} tint={colors.mutedForeground} />
       <Input
-        class="h-8 flex-1 border-0 bg-transparent px-2"
-        variant="ghost"
+        class={`h-8 flex-1 px-2 ${fieldTextClass()}`}
+        style={fieldText()}
         accessibilityLabel={t("search.label")}
-        placeholder={t("search.placeholder")}
+        placeholder={currentSearchMode() === "search" ? t("search.placeholder") : t("search.filterPlaceholder")}
         value={draft()}
         onChange={({ value }) => {
           draft.set(value);
@@ -180,6 +186,12 @@ function SearchField() {
         pressed={options().regex}
         onChange={(regex) => setSearchOptions({ ...options(), regex })}
       />
+      <OptionToggle
+        icon={List}
+        label={t("search.wholeArchive")}
+        pressed={currentSearchMode() === "search"}
+        onChange={(flat) => setSearchMode(flat ? "search" : "filter")}
+      />
     </View>
   );
 }
@@ -188,6 +200,7 @@ function OptionToggle(props: { icon: IconSource; label: string; pressed: boolean
   return (
     <Toggle
       accessibilityLabel={props.label}
+      tooltip={props.label}
       pressed={props.pressed}
       onChange={({ pressed }) => props.onChange(pressed)}
       class={`group h-6 w-7 items-center justify-center rounded-full hover:bg-hover active:bg-pressed aria-pressed:bg-selection ${sinks()}`}
@@ -254,6 +267,14 @@ function Toolbar(props: { count: number }) {
           </MenuContent>
         </Menu>
       </View>
+      <BaseButton
+        accessibilityLabel={t("settings.title")}
+        tooltip={t("settings.title")}
+        onPress={openSettings}
+        class={`h-8 w-8 items-center justify-center rounded-md hover:bg-hover active:bg-pressed ${sinks()}`}
+      >
+        <Icon icon={Sliders} size={16} tint={colors.foreground} />
+      </BaseButton>
       <Menu>
         <MenuTrigger>
           <BaseButton accessibilityLabel={t("browser.more")} tooltip={t("browser.more")} class={`h-8 w-8 items-center justify-center rounded-md hover:bg-hover active:bg-pressed ${sinks()}`}>
@@ -264,8 +285,6 @@ function Toolbar(props: { count: number }) {
           <MenuItem onSelect={() => void openFolder()}>{t("welcome.openFolder")}</MenuItem>
           <MenuItem onSelect={() => void openPakFiles()}>{t("welcome.openPaks")}</MenuItem>
           <MenuItem onSelect={openPack}>{t("pack.open")}</MenuItem>
-          <MenuSeparator />
-          <MenuItem onSelect={openSettings}>{t("settings.open")}</MenuItem>
           <MenuSeparator />
           <MenuItem onSelect={closeArchive}>{t("browser.close")}</MenuItem>
         </MenuContent>

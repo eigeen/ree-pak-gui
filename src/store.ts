@@ -16,6 +16,7 @@ import {
   type QuerySource,
   type ReadyList,
   type SortKey,
+  type TextMatch,
 } from "ree-native";
 
 import { checkListUpdate, clearListState, getList, planList, takeListUpdate } from "./lists";
@@ -33,6 +34,21 @@ const forwardStack = signal<Place[]>([]);
 /** Kinds and paks the listing is narrowed to; a new place starts unfiltered. */
 const filter = signal<QueryFilter | null>(null);
 const searchOptions = signal<SearchOptions>({ regex: false, caseSensitive: false });
+/** What the search field does: narrow the folder on screen keeping its tree (`filter`), or list matches from the whole
+ * archive flat (`search`). Kept between runs. */
+export type SearchMode = "filter" | "search";
+const searchMode = signal<SearchMode>("filter");
+const SEARCH_MODE_KEY = "searchMode";
+Storage.getItem(SEARCH_MODE_KEY)
+  .then((saved) => saved === "search" && searchMode.set("search"))
+  .catch(() => {});
+/** The text the folder on screen is narrowed to; empty when it is not. */
+const textFilter = signal("");
+/** While a filter is on: the folders that were open before it, restored when it ends, and the filter whose matches were
+ * last opened, so each is opened once. */
+let filtering: { folder: number; before: readonly number[]; opened: string | null } | null = null;
+/** Folders with matches a filter opens by itself; with more, the user opens them. */
+const AUTO_EXPAND = 64;
 const sort = signal<Sort>({ key: "name", descending: false });
 /** The listing on screen; its selection lives in Rust. */
 const listing = signal<Listing | null>(null);
@@ -93,6 +109,16 @@ export function setView(mode: ViewMode) {
 const GRID_SHARE = 0.5;
 const NONE: readonly number[] = [];
 export const currentFilter = () => filter();
+export const currentSearchMode = () => searchMode();
+export const currentTextFilter = () => textFilter();
+/** What the listing is narrowed to: kinds and paks, and in a folder or a pak the filter text. */
+export const currentQueryFilter = (): QueryFilter | null => {
+  const f = filter();
+  const text = textFilter();
+  if (!f && !text) return null;
+  const match: TextMatch | null = text ? { text, ...searchOptions() } : null;
+  return { kinds: f?.kinds ?? [], paks: f?.paks ?? [], text: match };
+};
 export const currentSearchOptions = () => searchOptions();
 export const canGoBack = () => backStack().length > 0;
 export const canGoForward = () => forwardStack().length > 0;
@@ -178,12 +204,14 @@ export async function applyListUpdate() {
 
 export function closeArchive() {
   clearListState();
+  filtering = null;
   batch(() => {
     expansions.set(new Map());
     autoViews.set(new Map());
     chosenViews.set(new Map());
     archive.set(null);
     filter.set(null);
+    textFilter.set("");
     backStack.set([]);
     forwardStack.set([]);
     setListing(null);
@@ -195,6 +223,7 @@ function moveTo(next: Place, focus: number | null) {
   const from = currentFolder();
   const first = listing()?.firstSelected();
   if (from != null && first != null) focusMemory.set(from, first);
+  endTextFilter();
   batch(() => {
     place.set(next);
     filter.set(null);
@@ -273,9 +302,16 @@ export function goToPath(path: string): boolean {
   return true;
 }
 
+/** What the search field typed: a filter of the folder on screen, or in the `search` mode (or refining a search on
+ * screen) a search of the whole archive. */
+export function search(text: string) {
+  if (searchMode() === "filter" && !("search" in place())) setTextFilter(text);
+  else searchArchive(text);
+}
+
 /** Searches the whole archive for `text`. Typing more refines the search on screen instead of adding history, and
  * clearing the text returns to where the search started. */
-export function search(text: string) {
+function searchArchive(text: string) {
   const current = place();
   const searching = "search" in current;
   if (text === "") {
@@ -297,7 +333,60 @@ export function search(text: string) {
 export function setSearchOptions(options: SearchOptions) {
   searchOptions.set(options);
   const current = place();
-  if ("search" in current) search(current.search.text);
+  if ("search" in current) searchArchive(current.search.text);
+}
+
+/** Narrows the folder on screen to what `text` matches, keeping its tree; empty text ends the filter. A filter starts
+ * from the folders open now and gives them back when it ends. */
+function setTextFilter(text: string) {
+  if (text === "") {
+    endTextFilter();
+    return;
+  }
+  const folder = currentFolder();
+  if (folder != null && filtering?.folder !== folder) filtering = { folder, before: expansions().get(folder) ?? NONE, opened: null };
+  textFilter.set(text);
+}
+
+function endTextFilter() {
+  const was = filtering;
+  filtering = null;
+  batch(() => {
+    textFilter.set("");
+    if (was) expansions.update((all) => new Map(all).set(was.folder, was.before));
+  });
+}
+
+/** Switches what the search field does, carrying the text over: a filter becomes a search of the archive, and a search
+ * on screen becomes a filter of the folder it started from. */
+export function setSearchMode(mode: SearchMode) {
+  if (searchMode() === mode) return;
+  searchMode.set(mode);
+  Storage.setItem(SEARCH_MODE_KEY, mode).catch(() => {});
+  const current = place();
+  if (mode === "search") {
+    const text = textFilter();
+    endTextFilter();
+    if (text) searchArchive(text);
+  } else if ("search" in current) {
+    const text = current.search.text;
+    goBack();
+    setTextFilter(text);
+  }
+}
+
+/** Opens the folders with matches once per filter, when there are few enough to read through. */
+function openMatches(next: Listing) {
+  const folder = currentFolder();
+  const text = textFilter();
+  if (!filtering || folder !== filtering.folder || !text || currentView() === "grid") return;
+  const key = JSON.stringify([text, searchOptions()]);
+  if (filtering.opened === key) return;
+  filtering.opened = key;
+  const folders = next.matchedFolders(AUTO_EXPAND);
+  if (!folders || folders.length === 0) return;
+  const open = new Set([...filtering.before, ...folders]);
+  expansions.update((all) => new Map(all).set(folder, [...open]));
 }
 
 /** Narrows the listing to some kinds and paks; empty lists mean all. */
@@ -332,6 +421,7 @@ export const dropListing = () => setListing(null);
 /** Puts a freshly loaded listing on screen. A re-sort keeps its selection (Rust carried it over by node), and the
  * keyboard cursor goes to the anchor; a folder just entered selects where we came from, else starts at the top. */
 export function showListing(next: Listing) {
+  openMatches(next);
   const reshaped = reshape;
   reshape = null;
   if (reshaped) {
@@ -345,10 +435,14 @@ export function showListing(next: Listing) {
   const focus = takePendingFocus();
   const row = focus == null ? null : next.selectNode(focus);
   const kept = row == null ? next.anchorRow : null;
+  // Results of text being typed come in while the user types: the keyboard stays in the search field.
+  const keyboard = !("search" in place()) && textFilter() === "";
   batch(() => {
     setListing(next);
     focusRequest.set(
-      row != null ? { row, select: true } : kept != null ? { row: kept, select: false } : { row: 0, select: false },
+      row != null
+        ? { row, select: true, keyboard }
+        : { row: kept ?? 0, select: false, keyboard },
     );
   });
 }

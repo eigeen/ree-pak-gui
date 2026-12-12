@@ -91,7 +91,21 @@ impl From<QuerySource> for browser::QuerySource {
 }
 
 #[derive(Debug, Clone, JsObject)]
+pub struct TextMatch {
+    pub text: String,
+    pub case_sensitive: bool,
+    pub regex: bool,
+}
+
+#[derive(Debug, Clone, JsObject)]
+pub struct FindResult {
+    pub rows: Vec<u32>,
+    pub total: u32,
+}
+
+#[derive(Debug, Clone, JsObject)]
 pub struct QueryFilter {
+    pub text: Option<TextMatch>,
     pub kinds: Vec<String>,
     pub paks: Vec<u32>,
 }
@@ -99,6 +113,11 @@ pub struct QueryFilter {
 impl From<QueryFilter> for browser::QueryFilter {
     fn from(filter: QueryFilter) -> Self {
         Self {
+            text: filter.text.map(|spec| browser::TextMatch {
+                text: spec.text,
+                case_sensitive: spec.case_sensitive,
+                regex: spec.regex,
+            }),
             kinds: filter.kinds,
             paks: filter.paks,
         }

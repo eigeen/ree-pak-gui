@@ -2582,6 +2582,7 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "image",
+ "memchr",
  "re-sound",
  "re-tex",
  "ree-mesh",

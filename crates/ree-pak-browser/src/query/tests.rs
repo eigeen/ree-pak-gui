@@ -42,6 +42,13 @@ fn search(text: &str, regex: bool, case_sensitive: bool, within: Option<NodeId>)
     )
 }
 
+fn filtered(source: QuerySource, text: &str) -> Query {
+    Query::new(source, Some(QueryFilter {
+        text: Some(TextMatch { text: text.into(), ..Default::default() }),
+        ..Default::default()
+    }))
+}
+
 fn display_paths(archive: &Archive, result: QueryResult) -> Vec<String> {
     result.nodes.iter().map(|&id| archive.path(id)).collect()
 }
@@ -77,6 +84,7 @@ fn filters_files_but_keeps_folders_and_unfiltered_counts() {
     let (_dir, archive) = fixture();
     let ui = archive.resolve("natives/UI").unwrap();
     let filter = QueryFilter {
+        text: None,
         kinds: vec!["tex".into()],
         paks: vec![1],
     };
@@ -141,6 +149,7 @@ fn preserves_selection_and_anchor_only_if_source_and_filters_match() {
     let before = Query::new(
         QuerySource::Folder(ui),
         Some(QueryFilter {
+            text: None,
             kinds: vec!["msg".into(), "tex".into()],
             paks: vec![1, 0],
         }),
@@ -148,6 +157,7 @@ fn preserves_selection_and_anchor_only_if_source_and_filters_match() {
     let after = Query::new(
         QuerySource::Folder(ui),
         Some(QueryFilter {
+            text: None,
             kinds: vec!["tex".into(), "msg".into(), "tex".into()],
             paks: vec![0, 1],
         }),
@@ -189,7 +199,6 @@ fn dd2_workbench_benchmark() {
     }
     let archive = Archive::open_with_list(&discover(&[root]).unwrap(), Some(&mut reader)).unwrap();
     println!("coverage {:?}", archive.naming_coverage());
-
     let start = Instant::now();
     let index = archive.path_index.get_or_init(|| PathIndex::build(archive.tree()));
     println!("index {:.2?}, {} retained bytes", start.elapsed(), index.retained_bytes());
@@ -197,6 +206,23 @@ fn dd2_workbench_benchmark() {
     let (matches, substring) = timed_query(&archive, &search(".tex.", false, false, None));
     let (regex_matches, regex) = timed_query(&archive, &search(r"/[^/]+\.mesh\.[0-9]+$", true, false, None));
     println!("substring {substring:.2?} ({matches} matches), regex {regex:.2?} ({regex_matches} matches)");
+
+    let all = archive.query(&search(".", true, false, None), SortKey::Name, false).unwrap();
+    println!("find rows {}", all.nodes.len());
+    for text in ["tex", "ch0"] {
+        let query = filtered(QuerySource::Folder(archive.root()), text);
+        let start = Instant::now();
+        let result = archive.query(&query, SortKey::Name, false).unwrap();
+        let cold = start.elapsed();
+        let start = Instant::now();
+        let folders = result.matched_folders.collect(&archive, u32::MAX).unwrap();
+        let collect = start.elapsed();
+        let (_, warm) = timed_query(&archive, &query);
+        let start = Instant::now();
+        let (_, hits) = archive.find_rows(&all.nodes, text, 1000);
+        println!("{text}: cold {cold:.2?}, warm {warm:.2?}, {} folders {collect:.2?}, find {hits} in {:.2?}",
+            folders.len(), start.elapsed());
+    }
 
     let latest_pak = archive
         .pak_summaries()
@@ -262,6 +288,7 @@ fn an_outline_lists_opened_folders_under_themselves_sorted_per_level() {
     let ui = archive.resolve("natives/UI").unwrap();
     let sub = archive.resolve("natives/UI/Sub").unwrap();
     let tex = Some(QueryFilter {
+        text: None,
         kinds: vec!["tex".into()],
         paks: vec![],
     });
@@ -294,4 +321,87 @@ fn an_outline_lists_opened_folders_under_themselves_sorted_per_level() {
     let reclosed = archive.carry_selection(&closed, &before, Some((&opened, result.nodes.as_slice(), &inner)));
     assert_eq!(reclosed.iter().map(|row| before[row]).collect::<Vec<_>>(), [ui]);
     assert_eq!(reclosed.anchor().map(|row| before[row]), Some(ui));
+}
+
+#[test]
+fn hidden_siblings_stay_hidden_when_opening_paths_to_deep_matches() {
+    let (_dir, archive) = fixture();
+    let id = |path| archive.resolve(path).unwrap();
+    let natives = id("natives");
+    let ui = id("natives/UI");
+    let sub = id("natives/UI/Sub");
+    let extra = id("natives/UIExtra");
+    let query = filtered(QuerySource::Folder(archive.root()), "ICON.tex.2");
+    let closed = archive.query(&query, SortKey::Name, false).unwrap();
+    assert_eq!(closed.nodes, [natives]);
+    assert_eq!(closed.matched_folders.collect(&archive, 3), None);
+    let folders = closed.matched_folders.collect(&archive, 4).unwrap();
+    assert_eq!(folders, [natives, ui, sub, extra]);
+    let opened = archive.query(&query.with_expanded(folders), SortKey::Name, false).unwrap();
+    assert_eq!(opened.depths, [0, 1, 2, 3, 1, 2]);
+    assert_eq!(opened.nodes, [natives, ui, sub, id("natives/UI/Sub/icon.tex.2"), extra, id("natives/UIExtra/icon.tex.2")]);
+    assert_eq!(archive.find_rows(&opened.nodes, "iCoN", 1), (vec![3], 2));
+    assert_eq!(archive.find_rows(&opened.nodes, "UI", 0), (vec![], 2));
+    assert_eq!(archive.find_rows(&opened.nodes, ".*", 10), (vec![], 0));
+}
+
+#[test]
+fn folder_name_reveals_subtree_but_never_matches_pak_paths() {
+    let (_dir, archive) = fixture();
+    let natives = archive.resolve("natives").unwrap();
+    let ui = archive.resolve("natives/UI").unwrap();
+    let sub = archive.resolve("natives/UI/Sub").unwrap();
+    let mut query = filtered(QuerySource::Folder(natives), "^UI$").with_expanded(vec![ui, sub]);
+    query.filter.text.as_mut().unwrap().regex = true;
+    let result = archive.query(&query, SortKey::Name, false).unwrap();
+    assert_eq!(result.matched_folders.collect(&archive, 1), Some(vec![ui]));
+    assert_eq!(display_paths(&archive, result), [
+        "natives/UI", "natives/UI/Sub", "natives/UI/Sub/icon.tex.2",
+        "natives/UI/Icon.tex.1", "natives/UI/Menu.msg.1", "natives/UI/Other.tex.1"
+    ]);
+    query.filter.kinds.push("msg".into());
+    let narrowed = archive.query(&query, SortKey::Name, false).unwrap();
+    assert_eq!(display_paths(&archive, narrowed), ["natives/UI", "natives/UI/Menu.msg.1"]);
+    query.filter.kinds.clear();
+    query.source = QuerySource::Pak(0);
+    assert!(archive.query(&query, SortKey::Name, false).unwrap().nodes.is_empty());
+    let base = archive.query(&filtered(QuerySource::Pak(0), "icon"), SortKey::Name, false).unwrap();
+    assert_eq!(base.nodes.len(), 2);
+    let pak = archive.query(&filtered(QuerySource::Pak(1), "icon"), SortKey::Name, false).unwrap();
+    assert_eq!(display_paths(&archive, pak), ["natives/UI/Icon.tex.1"]);
+}
+
+#[test]
+fn text_intersects_facets_and_removes_paths_without_surviving_files() {
+    let (_dir, archive) = fixture();
+    let ui = archive.resolve("natives/UI").unwrap();
+    let mut query = filtered(QuerySource::Folder(ui), ".").with_expanded(vec![archive.resolve("natives/UI/Sub").unwrap()]);
+    query.filter.kinds.push("msg".into());
+    let result = archive.query(&query, SortKey::Name, false).unwrap();
+    assert_eq!(result.kind_counts, [KindCount { kind: "msg".into(), count: 1 }]);
+    assert_eq!(result.pak_counts, [PakCount { pak: 0, count: 1 }]);
+    assert_eq!(display_paths(&archive, result), ["natives/UI/Menu.msg.1"]);
+    query.filter.paks.push(1);
+    assert!(archive.query(&query, SortKey::Name, false).unwrap().nodes.is_empty());
+    query.filter.kinds.clear();
+    let result = archive.query(&query, SortKey::Name, false).unwrap();
+    assert_eq!(display_paths(&archive, result), ["natives/UI/Icon.tex.1"]);
+}
+
+#[test]
+fn text_uses_search_syntax_and_is_ignored_for_search_sources() {
+    let (_dir, archive) = fixture();
+    let mut query = filtered(QuerySource::Pak(1), "icon");
+    let run = |query: &Query| archive.query(query, SortKey::Name, false);
+    query.filter.text.as_mut().unwrap().case_sensitive = true;
+    assert!(run(&query).unwrap().nodes.is_empty());
+    query.filter.text = Some(TextMatch { text: "[".into(), regex: true, case_sensitive: false });
+    let expected = run(&search("[", true, false, None)).unwrap_err().to_string();
+    assert_eq!(run(&query).unwrap_err().to_string(), expected);
+    query.source = QuerySource::Folder(archive.root());
+    assert_eq!(run(&query).unwrap_err().to_string(), expected);
+    let search = Query::new(search("Menu", false, false, None).source, Some(query.filter));
+    let result = run(&search).unwrap();
+    assert_eq!(result.matched_folders.collect(&archive, 0), Some(vec![]));
+    assert_eq!(display_paths(&archive, result), ["natives/UI/Menu.msg.1"]);
 }

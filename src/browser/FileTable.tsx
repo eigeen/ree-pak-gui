@@ -11,6 +11,7 @@ import {
   LayoutAnimation,
   List,
   reduceMotion,
+  Scroll,
   signal,
   Text,
   token,
@@ -34,10 +35,12 @@ import { animate, EASINGS, motion } from "@/lib/ui/theme";
 import {
   clearSelection,
   copySelectedPaths,
-  currentFilter,
+  currentQueryFilter,
   currentListing,
   currentPlace,
+  currentSearchOptions,
   currentSort,
+  currentTextFilter,
   extendSelection,
   openViewer,
   requestedFocus,
@@ -51,6 +54,7 @@ import {
 import { ExportItems, shortcutLabel, ShortcutItem } from "./ExportItems";
 import { formatSize } from "./format";
 import { listingError } from "./listing";
+import { createFind, FindBar, FindMarks, Marked } from "./FindBar";
 
 export function FileTable() {
   let list: ListRef | undefined;
@@ -129,8 +133,7 @@ export function FileTable() {
     untracked(() => {
       cursor = focus.row;
       if (listing()?.length) bringIntoView(focus.row);
-      // Search results come in while the user types: the keyboard stays in the search field.
-      if (focus.keyboard !== false && !("search" in currentPlace())) host?.focus();
+      if (focus.keyboard !== false) host?.focus();
     });
   });
 
@@ -191,6 +194,25 @@ export function FileTable() {
     bringIntoView(next);
   };
   const by = (rows: number, extend = false) => () => moveTo(cursor == null ? 0 : cursor + rows, extend);
+  const finder = createFind(listing, () => cursor, (row) => moveTo(row));
+  // As in Directory Opus, typing over the list finds in it, without a press to give it the focus first; a text field with
+  // the focus keeps its keys.
+  const hovered = signal(false);
+  effect(() => {
+    if (!hovered() || finder.found()) return;
+    const off = Object.entries(TYPED).map(([keystroke, char]) =>
+      keymap.bind(keystroke, () => untracked(() => !finder.found() && finder.open(char)), { when: "notEditing" }),
+    );
+    return () => off.forEach((unbind) => unbind());
+  });
+  // The text the names are marked with: what is being found, else the filter or the search, when it is plain text.
+  const mark = () => {
+    const finding = finder.found();
+    if (finding) return finding.text || null;
+    if (currentSearchOptions().regex) return null;
+    const place = currentPlace();
+    return ("search" in place ? place.search.text : currentTextFilter()) || null;
+  };
   const pageRows = () => Math.max(1, Math.floor(viewport / ROW_HEIGHT) - 1);
 
   // Right opens the folder at the cursor; Left closes it, or goes to the folder the row is listed under.
@@ -258,22 +280,29 @@ export function FileTable() {
 
   // Every column sorts by a press of its title; the title shows a chevron only for the column sorted by. The folder
   // column sorts by nothing of its own: a press of its title sorts by name. A pak's own files all come from that pak,
-  // so its listing has no pak column. The name and folder columns take what is left over; the others keep the width
-  // they are dragged to while the app runs.
+  // so its listing has no pak column. Every column keeps the width it is dragged to while the app runs, the ones after
+  // it moving along; past the table's width the columns scroll sideways. Until it is dragged, the name column takes
+  // what the others leave of the table.
   const widths = signal<Record<string, number>>({});
+  const table = signal({ width: 0, height: 0 });
+  const tableWidth = () => table().width;
   const columns = (): Column[] => {
     const now = layout();
     const flat = now !== "folder";
     const search = now === "search";
     const width = (key: string, initial: number) => widths()[`${now}.${key}`] ?? initial;
-    return [
-      { key: "name", title: t("browser.column.name"), width: width("name", search ? 200 : flat ? 240 : 280), grow: true },
-      ...(flat ? [{ key: "folder", title: t("browser.column.folder"), width: width("folder", search ? 150 : 200), grow: true }] : []),
+    const rest: Column[] = [
+      ...(flat ? [{ key: "folder", title: t("browser.column.folder"), width: width("folder", search ? 150 : 200) }] : []),
       { key: "kind", title: t("browser.column.kind"), width: width("kind", flat ? 64 : 80) },
       { key: "size", title: t("browser.column.size"), width: width("size", flat ? 80 : 90), end: true },
       ...(now === "pak" ? [] : [{ key: "pak", title: t("browser.column.pak"), width: width("pak", search ? 170 : 200) }]),
     ];
+    const initial = search ? 200 : flat ? 240 : 280;
+    const left = tableWidth() - 2 * INSET - rest.reduce((sum, column) => sum + column.width, 0);
+    const name = widths()[`${now}.name`] ?? Math.max(initial, Math.floor(left));
+    return [{ key: "name", title: t("browser.column.name"), width: name }, ...rest];
   };
+  const contentWidth = () => Math.max(tableWidth(), columns().reduce((sum, column) => sum + column.width, 2 * INSET));
   const resize = (key: string, width: number) =>
     widths.update((all) => ({ ...all, [`${layout()}.${key}`]: Math.max(MIN_COLUMN, Math.round(width)) }));
 
@@ -282,7 +311,7 @@ export function FileTable() {
     const error = listingError();
     if (error !== undefined) return "search" in place && place.search.regex ? t("search.invalid") : String(error);
     if (listing() == null) return t("browser.loading");
-    if (currentFilter()) return t("filter.empty");
+    if (currentQueryFilter()) return t("filter.empty");
     return "folder" in place ? t("browser.empty") : t("search.empty");
   };
 
@@ -296,53 +325,84 @@ export function FileTable() {
       accessibilityLabel={t("browser.table")}
       onFocusIn={() => focused.set(true)}
       onFocusOut={() => focused.set(false)}
+      onMouseEnter={() => hovered.set(true)}
+      onMouseLeave={() => hovered.set(false)}
+      onKeyDown={(event) => {
+        const { control, platform, alt, altGraph } = event.modifiers;
+        if (finder.found() || event.defaultPrevented || ((control || alt) && !altGraph) || platform) return;
+        if (event.key.length === 1 && event.key !== " ") finder.open(event.key);
+      }}
     >
-      <Header columns={columns()} outline={layout() === "folder"} onResize={resize} />
-      <List
-        ref={(ref) => {
-          list = ref;
-        }}
+      <Scroll
+        horizontal
         class="flex-1"
-        each={shown() ?? NO_ROWS}
-        keyExtractor={(row) => String(row.node)}
-        estimatedItemSize={ROW_HEIGHT}
-        onScroll={(event) => {
-          offset = event.offset.y;
-        }}
-        onLayout={(event) => {
-          const first = viewport === 0;
-          viewport = event.bounds.size.height;
-          if (first && cursor != null) bringIntoView(cursor);
-        }}
-        empty={
-          <View class="flex-1 items-center justify-center py-16">
-            <Text class="text-[13px] text-muted-foreground">{emptyText()}</Text>
-          </View>
-        }
+        onLayout={(event) => table.set({ width: event.bounds.size.width, height: event.bounds.size.height })}
       >
-        {(row, index) => (
-          <RowView
-            row={row()}
-            index={index()}
-            selected={isSelected(index())}
-            joinsAbove={isSelected(index() - 1)}
-            joinsBelow={isSelected(index() + 1)}
-            opacity={fade(index())}
-            columns={columns()}
-            outline={layout() === "folder"}
-            onPress={(event) => press(index(), event)}
-            onToggle={() => toggleFolder(index(), false)}
-            onMenu={() => menuOn(index())}
-            menu={() => <RowMenu node={row().node} flat={layout() !== "folder"} />}
-          />
+        <View style={{ width: contentWidth(), height: table().height }}>
+          <Header columns={columns()} outline={layout() === "folder"} onResize={resize} />
+          <List
+            ref={(ref) => {
+              list = ref;
+            }}
+            class="flex-1"
+            each={shown() ?? NO_ROWS}
+            keyExtractor={(row) => String(row.node)}
+            estimatedItemSize={ROW_HEIGHT}
+            onScroll={(event) => {
+              offset = event.offset.y;
+            }}
+            onLayout={(event) => {
+              const first = viewport === 0;
+              viewport = event.bounds.size.height;
+              if (first && cursor != null) bringIntoView(cursor);
+            }}
+            empty={
+              <View class="flex-1 items-center justify-center py-16">
+                <Text class="text-[13px] text-muted-foreground">{emptyText()}</Text>
+              </View>
+            }
+          >
+            {(row, index) => (
+              <RowView
+                row={row()}
+                index={index()}
+                selected={isSelected(index())}
+                joinsAbove={isSelected(index() - 1)}
+                joinsBelow={isSelected(index() + 1)}
+                opacity={fade(index())}
+                columns={columns()}
+                outline={layout() === "folder"}
+                mark={mark()}
+                onPress={(event) => press(index(), event)}
+                onToggle={() => toggleFolder(index(), false)}
+                onMenu={() => menuOn(index())}
+                menu={() => <RowMenu node={row().node} flat={layout() !== "folder"} />}
+              />
+            )}
+          </List>
+        </View>
+      </Scroll>
+      <If when={finder.found()}>
+        {(found) => (
+          <>
+            <FindMarks rows={found().rows} length={listing()?.length ?? 0} rowHeight={ROW_HEIGHT} top={HEADER} height={Math.max(0, table().height - HEADER)} />
+            <FindBar
+              found={found()}
+              onChange={finder.change}
+              onStep={finder.step}
+              onClose={() => {
+                finder.close();
+                host?.focus();
+              }}
+            />
+          </>
         )}
-      </List>
+      </If>
     </View>
   );
 }
 
-/** The column titles: a press sorts, a drag of a title's end edge resizes its column. A column that takes what is left
- * over has no width of its own: dragging its edge resizes the column after it the other way. */
+/** The column titles: a press sorts, a drag of a title's end edge resizes its column, the columns after it moving along. */
 function Header(props: { columns: Column[]; outline: boolean; onResize: (key: string, width: number) => void }) {
   return (
     <View class="h-6 flex-row border-b border-border" style={{ paddingHorizontal: INSET }}>
@@ -355,12 +415,7 @@ function Header(props: { columns: Column[]; outline: boolean; onResize: (key: st
             const sort = sorted();
             return sort ? <Icon icon={sort.descending ? ChevronDown : ChevronUp} size={12} tint={token("foreground") as string} /> : null;
           };
-          let from: { x: number; key: string; width: number; sign: number } | null = null;
-          const target = () => {
-            const columns = props.columns;
-            const next = columns[columns.findIndex((other) => other.key === key()) + 1];
-            return column().grow && next && !next.grow ? { column: next, sign: -1 } : { column: column(), sign: 1 };
-          };
+          let from: { x: number; key: string; width: number } | null = null;
           return (
             <View style={cellBox(column())} class="flex-row">
               <BaseButton
@@ -376,13 +431,13 @@ function Header(props: { columns: Column[]; outline: boolean; onResize: (key: st
               <View
                 accessibilityLabel={t("browser.resizeColumn")}
                 class="group w-1.5 items-center"
+                style={{ cursor: "col-resize" }}
                 onStartShouldSetResponder={() => true}
                 onResponderGrant={(event) => {
-                  const { column, sign } = target();
-                  from = { x: event.pageX, key: column.key, width: column.width, sign };
+                  from = { x: event.pageX, key: column().key, width: column().width };
                   return true;
                 }}
-                onResponderMove={(event) => from && props.onResize(from.key, from.width + from.sign * (event.pageX - from.x))}
+                onResponderMove={(event) => from && props.onResize(from.key, from.width + event.pageX - from.x)}
                 onResponderRelease={() => {
                   from = null;
                 }}
@@ -410,6 +465,8 @@ function RowView(props: {
   opacity: AnimatedNode | undefined;
   columns: Column[];
   outline: boolean;
+  /** Text to mark in the name. */
+  mark: string | null;
   onPress: (event: { modifiers: { control: boolean; platform: boolean; shift: boolean }; clickCount: number }) => void;
   onToggle: () => void;
   /** Its context menu is opening. */
@@ -478,7 +535,7 @@ function RowView(props: {
                   weight={1.5}
                   tint={(selected() ? token("selection-foreground") : props.row.isDir ? token("primary") : token("muted-foreground")) as string}
                 />
-                <Text class={`flex-1 text-[13px] line-clamp-1 ${ink("name")}`}>{props.row.name}</Text>
+                <Marked class={`flex-1 text-[13px] line-clamp-1 ${ink("name")}`} name={props.row.name} mark={props.mark} />
               </View>
             ) : (
               <View style={cellBox(column())} class="flex-row items-center overflow-hidden px-2">
@@ -525,9 +582,7 @@ const byKey = (columns: Column[], key: string) => columns.find((column) => colum
 
 /** A column's box in the title row and in each row: the name and folder columns share what is left over. */
 function cellBox(column: Column) {
-  return column.grow
-    ? { flexGrow: 1, flexShrink: 1, flexBasis: column.width, minWidth: MIN_COLUMN }
-    : { width: column.width, flexShrink: 0 };
+  return { width: column.width, flexShrink: 0 };
 }
 
 /** A snapshot of a listing as the list reads it: rows fetched a block at a time, as they come into view. */
@@ -573,7 +628,7 @@ const exit = () => ({ duration: motion.state.duration, timingFunction: EASINGS["
 /** The rows an edge passes over as a folder opens or closes, `span` of them shown at once. */
 type Fold = { from: number; to: number; span: number };
 
-type Column = { key: string; title: string; width: number; grow?: boolean; end?: boolean };
+type Column = { key: string; title: string; width: number; end?: boolean };
 
 /** A folder's listing; a search's, flat with the folder of each file; a pak's, flat with no pak column. */
 type Layout = "folder" | "search" | "pak";
@@ -585,6 +640,18 @@ const BLOCK = 64;
 const ROW_HEIGHT = 22;
 /** The stripe and the selection sit this far in from the list's sides, with these corners. */
 const INSET = 10;
+/** The title row's height. */
+const HEADER = 24;
+/** The keys that start a find over the list, and the text each types: letters, digits and what file names hold. */
+const TYPED: Record<string, string> = (() => {
+  const keys: Record<string, string> = { minus: "-", "shift+minus": "_", ".": "." };
+  for (const c of "abcdefghijklmnopqrstuvwxyz") {
+    keys[c] = c;
+    keys[`shift+${c}`] = c.toUpperCase();
+  }
+  for (const c of "0123456789") keys[c] = c;
+  return keys;
+})();
 const RADIUS = 5;
 /** Where a name cell's content starts, and where its text does (the name title lines up with it): past the
  * disclosure (14) in an outline, and the icon (16), 6 apart. */

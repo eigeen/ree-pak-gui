@@ -1,10 +1,11 @@
 mod paths;
+mod text;
+
+pub(crate) use text::TextCache;
+pub use text::MatchedFolders;
 #[cfg(test)]
 mod tests;
 
-use std::borrow::Cow;
-
-use regex::RegexBuilder;
 use rustc_hash::FxHashMap;
 
 use crate::tree::{NodeKind, file_kind};
@@ -28,7 +29,15 @@ pub struct SearchSpec {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TextMatch {
+    pub text: String,
+    pub case_sensitive: bool,
+    pub regex: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct QueryFilter {
+    pub text: Option<TextMatch>,
     pub kinds: Vec<String>,
     pub paks: Vec<u32>,
 }
@@ -44,6 +53,9 @@ pub struct Query {
 impl Query {
     pub fn new(source: QuerySource, filter: Option<QueryFilter>) -> Self {
         let mut filter = filter.unwrap_or_default();
+        if matches!(source, QuerySource::Search(_)) || filter.text.as_ref().is_some_and(|spec| spec.text.is_empty()) {
+            filter.text = None;
+        }
         filter.kinds.sort_unstable();
         filter.kinds.dedup();
         filter.paks.sort_unstable();
@@ -85,28 +97,78 @@ pub struct PakCount {
 #[derive(Debug, Default)]
 pub struct QueryResult {
     pub nodes: Vec<NodeId>,
+    pub matched_folders: MatchedFolders,
     /// For a folder listing, how deep each row is in the outline (0 for the folder's own items); empty when flat.
     pub depths: Vec<u16>,
     pub kind_counts: Vec<KindCount>,
     pub pak_counts: Vec<PakCount>,
 }
 
+fn lowercase(text: &str, out: &mut String) {
+    out.clear();
+    if text.is_ascii() {
+        out.push_str(text);
+        out.make_ascii_lowercase();
+    } else {
+        // Simple lowercase maps each scalar to one scalar, including İ to i.
+        out.extend(text.chars().map(|c| c.to_lowercase().next().unwrap()));
+    }
+}
+
 impl Archive {
+    /// Scan only the rows in the current listing, including any open descendants.
+    pub fn find_rows(&self, nodes: &[NodeId], text: &str, limit: u32) -> (Vec<u32>, u32) {
+        let mut rows = Vec::new();
+        let mut total = 0;
+        if text.is_empty() {
+            return (rows, total);
+        }
+        let mut needle = String::new();
+        lowercase(text, &mut needle);
+        let finder = memchr::memmem::Finder::new(needle.as_bytes());
+        let mut name = String::new();
+        // Sorted rows scatter reads across the tree. Gather a small batch of name
+        // references so those lookups can overlap before scanning their contents.
+        const BATCH: usize = 64;
+        let mut names = [""; BATCH];
+        for (batch, ids) in nodes.chunks(BATCH).enumerate() {
+            for (slot, &id) in names.iter_mut().zip(ids) {
+                *slot = &self.tree().get(id).name;
+            }
+            for (offset, raw) in names[..ids.len()].iter().enumerate() {
+                lowercase(raw, &mut name);
+                if finder.find(name.as_bytes()).is_some() {
+                    if total < limit {
+                        rows.push((batch * BATCH + offset) as u32);
+                    }
+                    total += 1;
+                }
+            }
+        }
+        (rows, total)
+    }
+
     pub fn query(&self, query: &Query, sort: SortKey, descending: bool) -> Result<QueryResult, regex::Error> {
         let tree = self.tree();
+        let matches = self.text_cache.matches(tree, &query.filter, &query.source)?;
         let mut nodes = Vec::new();
         let mut depths = Vec::new();
         let mut kinds = FxHashMap::<&str, u64>::default();
         let mut paks = vec![0; self.paks().len()];
-        // Counts a file of the source and says whether the filter lets it through; folders always pass.
+        // Without text, preserve the original facet totals, including unchecked kinds and paks.
         let mut keep = |id: NodeId| {
+            if !matches.visible(id) {
+                return false;
+            }
             let node = tree.get(id);
             let NodeKind::File { slot, .. } = node.kind else { return true };
             let kind = file_kind(&node.name);
-            *kinds.entry(kind).or_default() += 1;
-            paks[slot.pak as usize] += 1;
-            (query.filter.kinds.is_empty() || query.filter.kinds.binary_search_by(|k| k.as_str().cmp(kind)).is_ok())
-                && (query.filter.paks.is_empty() || query.filter.paks.binary_search(&slot.pak).is_ok())
+            let allowed = query.filter.allows(kind, slot.pak);
+            if allowed || query.filter.text.is_none() {
+                *kinds.entry(kind).or_default() += 1;
+                paks[slot.pak as usize] += 1;
+            }
+            allowed
         };
         let mut visit = |id| {
             if keep(id) {
@@ -117,22 +179,21 @@ impl Archive {
         match &query.source {
             QuerySource::Folder(dir) => {
                 self.outline(query, *dir, 0, sort, descending, &mut keep, &mut nodes, &mut depths);
-                return Ok(QueryResult { nodes, depths, ..counts(kinds, paks) });
+                return Ok(QueryResult { nodes, depths, matched_folders: matches, ..counts(kinds, paks) });
             }
             QuerySource::Pak(pak) => {
-                for (id, node) in tree.nodes.iter().enumerate() {
-                    if node.slot().is_some_and(|slot| slot.pak == *pak) {
-                        visit(id as NodeId);
+                if let Some(files) = &matches.pak_files {
+                    files.iter().copied().for_each(visit);
+                } else {
+                    for (id, node) in tree.nodes.iter().enumerate() {
+                        if node.slot().is_some_and(|slot| slot.pak == *pak) {
+                            visit(id as NodeId);
+                        }
                     }
                 }
             }
             QuerySource::Search(spec) if !spec.text.is_empty() => {
-                let pattern = if spec.regex {
-                    Cow::Borrowed(spec.text.as_str())
-                } else {
-                    Cow::Owned(regex::escape(&spec.text))
-                };
-                let expression = RegexBuilder::new(&pattern).case_insensitive(!spec.case_sensitive).build()?;
+                let expression = text::compile(&spec.text, spec.regex, spec.case_sensitive)?;
                 let prefix = match spec.within {
                     Some(dir) if !self.is_dir(dir) => return Ok(QueryResult::default()),
                     Some(dir) if dir != self.root() => Some(format!("{}/", tree.path(dir))),

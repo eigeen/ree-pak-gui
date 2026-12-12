@@ -1,7 +1,7 @@
 // Loads the listing of the place on screen for whichever view shows it, rows or thumbnails.
 import { effect, resource, signal, untracked } from "nsh";
 
-import { currentArchive, currentExpanded, currentFilter, currentListing, currentPlace, currentSort, dropListing, showListing } from "../store";
+import { currentArchive, currentExpanded, currentListing, currentPlace, currentQueryFilter, currentSort, dropListing, showListing } from "../store";
 
 const failure = signal<unknown>(undefined);
 
@@ -16,7 +16,7 @@ export function loadListings() {
     () => {
       const archive = currentArchive();
       if (!archive) return null;
-      return { archive, place: currentPlace(), filter: currentFilter(), sort: currentSort(), expanded: currentExpanded() };
+      return { archive, place: currentPlace(), filter: currentQueryFilter(), sort: currentSort(), expanded: currentExpanded() };
     },
     ({ archive, place, filter, sort, expanded }) =>
       archive.query(place, filter, sort.key, sort.descending, [...expanded], untracked(currentListing)),

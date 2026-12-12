@@ -96,6 +96,8 @@ sidebar:
 search:
   label: 搜索
   placeholder: 搜索文件，或输入路径后按回车前往
+  filterPlaceholder: 筛选当前文件夹，或输入路径后按回车前往
+  wholeArchive: 平铺搜索整个归档
   title: 搜索结果
   caseSensitive: 区分大小写
   regex: 正则表达式
@@ -212,3 +214,7 @@ pack:
   reading: 正在读取…
   summary: "共 %{count} 个文件"
   write: 打包到…
+find:
+  label: 查找
+  close: 关闭
+  none: 无匹配

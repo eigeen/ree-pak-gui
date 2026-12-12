@@ -1,6 +1,6 @@
 // The texture viewer over the browser: one texture at a time, zoomed with the wheel around the pointer and dragged to
 // pan, stepping through the listing's textures with the arrows. It decodes a larger mip as it zooms in.
-import { effect, keymap, resource, signal, Text, untracked, View, type ViewRef } from "nsh";
+import { cleanup, effect, keymap, reduceMotion, resource, signal, Text, untracked, View, type ViewRef } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import { windowState } from "nsh/desktop";
 import { t } from "nsh/i18n";
@@ -20,6 +20,17 @@ const MIN_ZOOM = 1 / 64;
 const MAX_ZOOM = 64;
 /** The most pixels a side the viewer decodes. */
 const MAX_PIXELS = 8192;
+/** How much one wheel notch or key press zooms. */
+const ZOOM_STEP = 1.2;
+/** How quickly a zoom eases to its target: the time constant of its approach. */
+const GLIDE_MS = 60;
+
+/** Notches from a wheel event: Windows reports a notch as several lines (the system's lines per notch), a touchpad
+ * in points. Each event of a mouse wheel is at least one notch, whatever the lines setting. */
+function wheelNotches(mode: "points" | "lines", dy: number): number {
+  if (mode === "points") return dy / 100;
+  return Math.sign(dy) * Math.max(1, Math.abs(dy) / 3);
+}
 
 export function Viewer() {
   let host: ViewRef | undefined;
@@ -68,7 +79,43 @@ export function Viewer() {
     fitted.set(false);
     view.set({ zoom: next, x: px - ((px - now.x) * next) / now.zoom, y: py - ((py - now.y) * next) / now.zoom });
   };
+  // Zooming eases to where the wheel or keys asked, around a point that stays put; a drag, a fit or a new zoom
+  // takes over from it.
+  let glide: { target: number; px: number; py: number; frame: number; last: number } | null = null;
+  const stopGlide = () => {
+    if (glide) cancelAnimationFrame(glide.frame);
+    glide = null;
+  };
+  cleanup(stopGlide);
+  const zoomBy = (notches: number, px: number, py: number) => {
+    if (notches === 0) return;
+    const from = glide ? glide.target : view().zoom;
+    const target = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, from * Math.pow(ZOOM_STEP, -notches)));
+    if (reduceMotion()) {
+      stopGlide();
+      zoomAround(target, px, py);
+      return;
+    }
+    if (glide) {
+      Object.assign(glide, { target, px, py });
+      return;
+    }
+    const step = (time: number) => {
+      const g = glide;
+      if (!g) return;
+      const k = 1 - Math.exp(-(g.last < 0 ? 16 : Math.max(0, time - g.last)) / GLIDE_MS);
+      g.last = time;
+      const now = view().zoom;
+      // Eased in log space, so zooming in and out feel the same.
+      const next = Math.abs(Math.log(g.target / now)) < 0.002 ? g.target : now * Math.pow(g.target / now, k);
+      zoomAround(next, g.px, g.py);
+      if (next === g.target) glide = null;
+      else g.frame = requestAnimationFrame(step);
+    };
+    glide = { target, px, py, last: -1, frame: requestAnimationFrame(step) };
+  };
   const fit = () => {
+    stopGlide();
     const tex = texture();
     const { width, height } = stage();
     if (!tex) return;
@@ -77,7 +124,10 @@ export function Viewer() {
     view.set({ zoom, x: (width - tex.width * zoom) / 2, y: (height - tex.height * zoom) / 2 });
   };
   /** One texture pixel to one pixel of the screen, around the stage's middle or the point given. */
-  const actualSize = (px = stage().width / 2, py = stage().height / 2) => zoomAround(1 / scaleFactor, px, py);
+  const actualSize = (px = stage().width / 2, py = stage().height / 2) => {
+    stopGlide();
+    zoomAround(1 / scaleFactor, px, py);
+  };
 
   // A new texture starts fitted, decoded for the stage; zooming in asks for more pixels.
   effect(() => {
@@ -110,8 +160,8 @@ export function Viewer() {
         right: () => stepViewer(1),
         "0": fit,
         "1": () => actualSize(),
-        "=": () => zoomAround(view().zoom * 1.25, stage().width / 2, stage().height / 2),
-        "-": () => zoomAround(view().zoom / 1.25, stage().width / 2, stage().height / 2),
+        "=": () => zoomBy(-1, stage().width / 2, stage().height / 2),
+        "-": () => zoomBy(1, stage().width / 2, stage().height / 2),
       },
       { when: "notEditing" },
     );
@@ -157,8 +207,7 @@ export function Viewer() {
           pointer = event.position;
         }}
         onWheel={(event) => {
-          const notches = event.deltaMode === "lines" ? event.delta.y : event.delta.y / 40;
-          zoomAround(view().zoom * Math.pow(1.2, -notches), event.position.x, event.position.y);
+          zoomBy(wheelNotches(event.deltaMode, event.delta.y), event.position.x, event.position.y);
         }}
         onStartShouldSetResponder={() => true}
         onResponderGrant={(event) => {
@@ -171,6 +220,7 @@ export function Viewer() {
             drag = null;
             return true;
           }
+          stopGlide();
           drag = { pageX: event.pageX, pageY: event.pageY, x: view().x, y: view().y };
           return true;
         }}

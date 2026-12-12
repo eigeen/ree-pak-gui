@@ -12,7 +12,7 @@ import {
   clearSelection,
   copySelectedPaths,
   currentArchive,
-  currentFilter,
+  currentQueryFilter,
   currentListing,
   currentPlace,
   extendSelection,
@@ -71,7 +71,7 @@ export function ThumbnailGrid() {
     untracked(() => {
       cursor = focus.row;
       if (listing()?.length) bringIntoView(focus.row);
-      if (focus.keyboard !== false && !("search" in currentPlace())) host?.focus();
+      if (focus.keyboard !== false) host?.focus();
     });
   });
 
@@ -156,7 +156,7 @@ export function ThumbnailGrid() {
     const error = listingError();
     if (error !== undefined) return "search" in place && place.search.regex ? t("search.invalid") : String(error);
     if (listing() == null) return t("browser.loading");
-    if (currentFilter()) return t("filter.empty");
+    if (currentQueryFilter()) return t("filter.empty");
     return "folder" in place ? t("browser.empty") : t("search.empty");
   };
 
