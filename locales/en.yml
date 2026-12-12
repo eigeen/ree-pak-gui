@@ -162,6 +162,8 @@ settings:
   version: Version %{version}
   homepage: Project page
   openHomepage: Open
+  updates: Updates
+  checkForUpdates: Check for Updates
   storage: Storage
   listCache: File name list cache
   listCacheFreed: "Freed %{size}"

@@ -13,6 +13,7 @@ import { Segmented } from "../ui/segmented";
 import { Sliders } from "../ui/glyphs";
 import { Group, Choice, Row } from "./parts";
 import { settings, updateSettings, type Appearance, type Language } from "./store";
+import { checkForUpdates } from "../update";
 
 const HOMEPAGE = "https://github.com/eigeen/ree-pak-gui";
 
@@ -169,6 +170,11 @@ function AboutPane() {
         </If>
       </View>
       <Group>
+        <Row label={t("settings.updates")}>
+          <Button size="sm" variant="outline" onPress={checkForUpdates}>
+            {t("settings.checkForUpdates")}
+          </Button>
+        </Row>
         <Row label={t("settings.homepage")}>
           <Button size="sm" variant="outline" onPress={() => void openUrl(HOMEPAGE)}>
             {t("settings.openHomepage")}

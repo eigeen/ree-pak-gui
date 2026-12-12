@@ -3,6 +3,8 @@
   "id": "com.eigeen.reepaktool",
   "version": "0.7.0",
   "build": 1,
+  "icon": "./assets/icon.png",
+  "updater": { "github": "eigeen/ree-pak-gui-update" },
   "dependencies": {
     "ree-native": {
       "path": "ext/ree-native"

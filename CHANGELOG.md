@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.7.0
+
+Rewritten from the ground up as a native app.
+
+- Open a game folder or pak files; the game is recognized and its file name list is applied, from our index or Content Editor's.
+- Browse in a Finder-style list with folders that open in place, or as thumbnails, which folders full of textures pick by themselves.
+- Search and filter the whole archive, and see properties and a preview of what is selected.
+- View textures in a viewer that steps through them, zooms and pans, and shows RGBA, RGB or alpha.
+- Export the selection with full or relative paths, or textures as PNG, with one question about files that exist.
+- The app now installs (or runs portable from its folder) and updates itself.
+
+Not yet in this version: repacking, audio and model preview.
+
 ## v0.5.0
 
 ### Quick Overview

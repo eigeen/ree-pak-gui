@@ -162,6 +162,8 @@ settings:
   version: 版本 %{version}
   homepage: 项目主页
   openHomepage: 打开
+  updates: 更新
+  checkForUpdates: 检查更新
   storage: 存储
   listCache: 文件名清单缓存
   listCacheFreed: "已释放 %{size}"

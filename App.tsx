@@ -8,6 +8,7 @@ import { loadLists } from "./src/lists";
 import { openSettings, SettingsWindow } from "./src/settings/SettingsWindow";
 import { loadSettings } from "./src/settings/store";
 import { currentArchive } from "./src/store";
+import { checkForUpdatesQuietly } from "./src/update";
 import { Welcome } from "./src/Welcome";
 
 /** The browser or the welcome screen. An export's capsule floats over either, so one still running after the archive
@@ -28,6 +29,7 @@ function App() {
 
 // The list control reports a failure when a folder is opened; nothing to show before that.
 loadLists().catch(() => {});
+checkForUpdatesQuietly();
 
 // The saved appearance and language apply before the first frame.
 loadSettings()

@@ -6,170 +6,92 @@ on:
       - '**'
     tags:
       - 'v*'
+  pull_request:
   workflow_dispatch:
+
+env:
+  NSH_VERSION: v0.9.0
+  CARGO_TARGET_DIR: ${{ github.workspace }}/target
+  # A token that can write releases of eigeen/ree-pak-gui-update; without it that release is uploaded by hand.
+  UPDATE_REPO_TOKEN: ${{ secrets.UPDATE_REPO_TOKEN }}
 
 jobs:
   build:
-    name: Build ${{ matrix.name }}
-    runs-on: ${{ matrix.os }}
-
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: windows-x86_64
-            os: windows-latest
-            target: x86_64-pc-windows-msvc
-            artifact_binary: src-tauri/target/release/ree-pak-gui.exe
-          - name: linux-x86_64
-            os: ubuntu-latest
-            target: x86_64-unknown-linux-gnu
-            artifact_binary: src-tauri/target/release/ree-pak-gui
-          - name: macos-aarch64
-            os: macos-15
-            target: aarch64-apple-darwin
-            artifact_binary: src-tauri/target/release/ree-pak-gui
+    name: Build windows-x86_64
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
 
     steps:
       - name: Checkout
         uses: actions/checkout@v6
 
-      - name: Install Linux dependencies
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            binaryen \
-            build-essential \
-            curl \
-            file \
-            libayatana-appindicator3-dev \
-            librsvg2-dev \
-            libssl-dev \
-            libwebkit2gtk-4.1-dev \
-            libxdo-dev \
-            wget
-
-      - name: Install wasm-opt
-        if: runner.os == 'macOS'
-        run: brew install binaryen
-
-      - name: Install wasm-opt
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $scoopShims = "$env:USERPROFILE\scoop\shims"
-          $env:PATH = "$scoopShims;$env:PATH"
-          $scoopShims | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
-
-          Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser -Force
-          Invoke-RestMethod -Uri https://get.scoop.sh | Invoke-Expression
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $env:PATH = "$scoopShims;$env:PATH"
-
-          scoop install binaryen
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-      - name: Verify wasm-opt
-        run: wasm-opt --version
-
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: latest
-
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
-          targets: wasm32-unknown-unknown
-
-      - name: Prefer Rust toolchain shims
-        if: runner.os != 'Windows'
-        run: echo "${CARGO_HOME:-$HOME/.cargo}/bin" >> "$GITHUB_PATH"
-
-      - name: Verify Rust tools
-        shell: bash
-        run: |
-          rustup show active-toolchain
-          command -v cargo
-          cargo --version
 
       - name: Setup Rust cache
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: |
-            src-tauri
+            ext/ree-native -> ../../target
+            crates/ree-pak-browser -> ../../target
+            crates/legacy-bridge -> ../../target
           cache-on-failure: true
 
-      - name: Install frontend dependencies
-        run: bun install --frozen-lockfile
+      - name: Install nsh
+        run: |
+          irm https://nsh.dev/install.ps1 | iex
+          Join-Path $env:LOCALAPPDATA 'nsh\bin' | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          # nsh package writes the installer with Inno Setup, which the runner image carries.
+          'C:\Program Files (x86)\Inno Setup 6' | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
 
-      - name: Run frontend checks
-        run: bun run lint
+      - name: Check
+        run: nsh check
 
-      - name: Run Rust tests
-        run: cargo test --manifest-path src-tauri/Cargo.toml --workspace --locked
+      - name: Test
+        run: |
+          cargo test --manifest-path crates/ree-pak-browser/Cargo.toml
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --manifest-path crates/legacy-bridge/Cargo.toml
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Build application
-        run: bun tauri build --verbose
-        env:
-          TAURI_PRIVATE_KEY: ${{ secrets.TAURI_PRIVATE_KEY }}
-          TAURI_KEY_PASSWORD: ${{ secrets.TAURI_KEY_PASSWORD }}
-
-      - name: Package update artifact
+      - name: Package
+        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
         id: package
-        run: bun run release:package -- --target ${{ matrix.target }} --exe ${{ matrix.artifact_binary }}
-
-      - name: Verify update archive extraction
-        run: cargo test --manifest-path src-tauri/Cargo.toml --locked --test release_archive packaged_release_archive_extracts_expected_binary
+        run: ./scripts/release.ps1 -Out dist
         env:
-          REE_PAK_RELEASE_ARCHIVE_PATH: ${{ steps.package.outputs.archive_path }}
-          REE_PAK_RELEASE_BIN_PATH: ${{ steps.package.outputs.bin_path_in_archive }}
+          GITHUB_REF_NAME: ${{ github.ref_name }}
 
       - name: Upload build artifacts
+        if: steps.package.outcome == 'success'
         uses: actions/upload-artifact@v6
         with:
-          name: ree-pak-gui-${{ steps.package.outputs.version }}-${{ matrix.target }}
-          path: |
-            ${{ matrix.artifact_binary }}
-            ${{ steps.package.outputs.archive_path }}
-            ${{ steps.package.outputs.manifest_path }}
+          name: ree-pak-tool-${{ steps.package.outputs.version }}-windows-x86_64
+          path: dist/
           if-no-files-found: error
           retention-days: 30
 
-      - name: Upload release archives
+      - name: Draft the release here
         if: startsWith(github.ref, 'refs/tags/v')
-        uses: actions/upload-artifact@v6
-        with:
-          name: release-archive-${{ matrix.target }}
-          path: ${{ steps.package.outputs.archive_path }}
-          if-no-files-found: error
-          retention-days: 30
-
-  release:
-    name: Create draft release
-    if: startsWith(github.ref, 'refs/tags/v')
-    runs-on: ubuntu-latest
-    needs: build
-    permissions:
-      contents: write
-
-    steps:
-      - name: Download release archives
-        uses: actions/download-artifact@v6
-        with:
-          pattern: release-archive-*
-          path: dist/release
-          merge-multiple: true
-
-      - name: Create draft release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_name }}
           name: ${{ github.ref_name }}
           draft: true
-          generate_release_notes: true
-          files: dist/release/*
+          body_path: dist/notes.md
+          files: ${{ steps.package.outputs.main_files }}
+          fail_on_unmatched_files: true
+
+      - name: Draft the release in the update repository
+        if: startsWith(github.ref, 'refs/tags/v') && env.UPDATE_REPO_TOKEN != ''
+        uses: softprops/action-gh-release@v2
+        with:
+          repository: eigeen/ree-pak-gui-update
+          token: ${{ env.UPDATE_REPO_TOKEN }}
+          tag_name: ${{ github.ref_name }}
+          name: ${{ github.ref_name }}
+          draft: true
+          body_path: dist/notes.md
+          files: ${{ steps.package.outputs.update_files }}
           fail_on_unmatched_files: true

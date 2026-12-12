@@ -1,0 +1,17 @@
+[package]
+name = "legacy-bridge"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Moves a user of the single-file app (0.6 and before) to the packaged one: what their updater installs in place of the old executable."
+
+[[bin]]
+name = "ree-pak-gui"
+path = "src/main.rs"
+
+[dependencies]
+tempfile = "3.27"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_UI_WindowsAndMessaging"] }
