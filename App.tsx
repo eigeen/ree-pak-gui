@@ -1,5 +1,7 @@
-import { keymap, mount, View } from "nsh";
+import "./src/log";
+import { appInfo, keymap, mount, View } from "nsh";
 import { Window } from "nsh/desktop";
+import { StorageLocation } from "ree-native";
 
 import { Browser } from "./src/browser/Browser";
 import { ConflictDialog } from "./src/browser/ConflictDialog";
@@ -29,6 +31,9 @@ function App() {
   );
 }
 
+console.info(appInfo().name, appInfo().version);
+const lostStorage = StorageLocation.unavailable();
+if (lostStorage) console.warn("storage: chosen folder not found, using the default", lostStorage);
 // The list control reports a failure when a folder is opened; nothing to show before that.
 loadLists().catch(() => {});
 checkForUpdatesQuietly();

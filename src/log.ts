@@ -1,0 +1,49 @@
+import { signal } from "nsh";
+import { Logs } from "ree-native";
+
+type Level = "error" | "warn" | "info" | "log";
+type Entry = { id: number; time: string; level: Level; text: string };
+const limit = 1000;
+const buffer: Entry[] = [];
+const revision = signal(0);
+let count = 0;
+
+export function logs() {
+  const end = revision();
+  const start = Math.max(0, end - limit);
+  return Array.from({ length: end - start }, (_, i) => buffer[(start + i) % limit]);
+}
+
+export function line(entry: Entry) {
+  return `${entry.time} [${entry.level}] ${entry.text}`;
+}
+
+function describe(value: unknown): string {
+  if (value instanceof Error) return [String(value), ...(value.stack ?? "").split("\n").filter((s) => s !== String(value)).slice(0, 5)].join("\n");
+  if (typeof value === "object" && value !== null) {
+    try { return JSON.stringify(value) ?? String(value); } catch { /* circular */ }
+  }
+  return String(value);
+}
+
+let recording = false;
+for (const level of ["error", "warn", "info", "log"] as const) {
+  const original = console[level].bind(console);
+  console[level] = (...args) => {
+    original(...args);
+    if (recording) return;
+    recording = true;
+    try {
+      const now = new Date();
+      const time = [now.getHours(), now.getMinutes(), now.getSeconds()].map((v) => String(v).padStart(2, "0")).join(":");
+      const entry = { id: count, time, level, text: args.map(describe).join(" ") };
+      buffer[count++ % limit] = entry;
+      revision.set(count);
+      Logs.append(line(entry));
+    } catch {
+      // Logging failures must never trigger another log.
+    } finally {
+      recording = false;
+    }
+  };
+}

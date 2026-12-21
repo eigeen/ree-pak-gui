@@ -4,8 +4,10 @@
 
 mod file_lists;
 mod jobs;
+mod logs;
 use jobs::{OutputJob, Repack, RepackPlan, RepackPreparation};
 mod sound;
+mod storage;
 mod model;
 mod texture;
 mod workbench;
@@ -26,6 +28,7 @@ use workbench::{Details, FindResult, KindCount, PakCount, PakSummary, Preview, Q
 #[native_module("ree-native")]
 fn native(registry: &mut Registry) {
     use nsh_gpu::GpuRegistry;
+    registry.module::<logs::Logs>().module::<storage::StorageLocation>();
     registry.class::<model::ModelOpen>().class::<model::Model>()
         .gpu_renderer("ree/model", model::Renderer::default);
     registry.module::<sound::AudioCache>().module::<sound::Vgmstream>().class::<sound::VgmstreamInstall>()
@@ -62,6 +65,12 @@ impl Desktop {
     /// Shows `path` in the system's file manager.
     pub async fn reveal(path: String) -> Result<(), String> {
         reveal_path(path).await
+    }
+
+    /// Opens folder `path` in the system's file manager, making it first when it is not there yet.
+    pub async fn open_folder(path: String) -> Result<(), String> {
+        std::fs::create_dir_all(&path).map_err(|error| error.to_string())?;
+        open_path(path).await
     }
 }
 
@@ -176,6 +185,15 @@ impl Archive {
         }).await.map_err(|error| error.to_string())?
     }
 
+    /// Rebuild the overlay off the UI thread, using indices in the current order.
+    pub async fn reordered(this: Instance<Self>, order: Vec<u32>) -> Result<Archive, String> {
+        let (archive, choice_id) = this.with(|a| (a.inner.clone(), a.choice_id.clone()));
+        blocking(move || {
+            let inner = archive.reordered(&order).map_err(|e| e.to_string())?;
+            Ok(Archive { inner: Arc::new(inner), choice_id })
+        }).await.map_err(|e| e.to_string())?
+    }
+
     /// Applied list ID and coverage of the winning pak entries.
     #[getter]
     pub fn naming(&self) -> ArchiveNaming {
@@ -250,6 +268,7 @@ impl Archive {
                 nodes: Arc::new(result.nodes),
                 matched_folders: result.matched_folders,
                 depths: result.depths,
+                box_base: browser::Selection::new(0),
                 selection,
                 kind_counts,
                 pak_counts,
@@ -306,6 +325,8 @@ pub struct Listing {
     depths: Vec<u16>,
     matched_folders: browser::MatchedFolders,
     selection: browser::Selection,
+    /// The selection a drag's box began on, which each step of the box adds its rows to.
+    box_base: browser::Selection,
     kind_counts: Vec<KindCount>,
     pak_counts: Vec<PakCount>,
 }
@@ -406,6 +427,17 @@ impl Listing {
     /// Selects from the last pressed row to `index` (Shift); returns how many rows are selected.
     pub fn extend(&mut self, index: u32) -> u32 {
         self.selection.extend_to(index as usize);
+        self.selected_count()
+    }
+
+    /// Starts a drag's box: it adds to the selection with `additive` (a modifier held), else replaces it.
+    pub fn begin_box(&mut self, additive: bool) {
+        self.box_base = if additive { self.selection.clone() } else { browser::Selection::new(self.nodes.len()) };
+    }
+
+    /// Selects rows `start` up to `end` besides what the box began on; returns how many rows are selected.
+    pub fn box_to(&mut self, start: u32, end: u32) -> u32 {
+        self.selection.select_box(&self.box_base, start as usize, end as usize);
         self.selected_count()
     }
 

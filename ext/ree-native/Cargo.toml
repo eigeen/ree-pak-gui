@@ -7,6 +7,7 @@ publish = false
 [workspace]
 
 [dependencies]
+chrono = "0.4"
 dunce = "1"
 nsh-core = { git = "https://github.com/longbridge/nsh", rev = "797cd0d7357ad9918272e27c3ed4444a9c38f3c9" }
 nsh-gpu = { git = "https://github.com/longbridge/nsh", rev = "797cd0d7357ad9918272e27c3ed4444a9c38f3c9" }

@@ -74,9 +74,6 @@ async fn release(client: &reqwest::Client) -> io::Result<String> {
         .ok_or_else(|| io::Error::other("Missing release tag"))
 }
 pub async fn install(root: &Path, p: &ExportProgress) -> io::Result<()> {
-    if executable(root).is_file() {
-        return Ok(());
-    }
     let asset = match (std::env::consts::OS, std::env::consts::ARCH) {
         ("windows", "x86_64") => "vgmstream-win64.zip",
         ("macos", _) => "vgmstream-mac-cli.zip",
@@ -93,7 +90,7 @@ pub async fn install(root: &Path, p: &ExportProgress) -> io::Result<()> {
     let mut zip = tempfile::tempfile_in(root)?;
     let download = async {
         const FALLBACK: &str = "r2083";
-        let tag = release(&client).await.unwrap_or_else(|_| FALLBACK.into());
+        let mut tag = release(&client).await.unwrap_or_else(|_| FALLBACK.into());
         let fetch = |tag: &str| {
             client
                 .get(format!(
@@ -103,7 +100,8 @@ pub async fn install(root: &Path, p: &ExportProgress) -> io::Result<()> {
         };
         let mut response = fetch(&tag).await.map_err(io::Error::other)?;
         if response.status() == reqwest::StatusCode::NOT_FOUND && tag != FALLBACK {
-            response = fetch(FALLBACK).await.map_err(io::Error::other)?;
+            tag = FALLBACK.into();
+            response = fetch(&tag).await.map_err(io::Error::other)?;
         }
         let mut response = response.error_for_status().map_err(io::Error::other)?;
         p.bytes_total.store(response.content_length().unwrap_or(0), Relaxed);
@@ -112,12 +110,21 @@ pub async fn install(root: &Path, p: &ExportProgress) -> io::Result<()> {
             zip.write_all(&bytes)?;
             p.bytes_done.fetch_add(bytes.len() as u64, Relaxed);
         }
-        Ok::<_, io::Error>(())
+        Ok::<_, io::Error>(tag)
     };
-    tokio::select! {
+    let tag = tokio::select! {
         result=download=>result?,
         _=async {while !p.is_cancelled(){tokio::time::sleep(Duration::from_millis(50)).await}}=>return check(p)
-    }
+    };
+    unpack(root, zip, &tag, p)
+}
+
+pub fn install_local(root: &Path, file: &Path, p: &ExportProgress) -> io::Result<()> {
+    fs::create_dir_all(root)?;
+    unpack(root, File::open(file)?, "local", p)
+}
+
+fn unpack(root: &Path, zip: File, version: &str, p: &ExportProgress) -> io::Result<()> {
     let stage = tempfile::tempdir_in(root)?;
     let mut archive = zip::ZipArchive::new(zip)?;
     for i in 0..archive.len() {
@@ -161,20 +168,18 @@ pub async fn install(root: &Path, p: &ExportProgress) -> io::Result<()> {
         return Err(io::Error::other("Decoder does not advertise WEM support"));
     }
     check(p)?;
+    fs::write(stage.path().join("version"), version)?;
     publish(root, stage.path())
 }
 
 pub(super) fn publish(root: &Path, stage: &Path) -> io::Result<()> {
-    // Serialize only the swap, so a second repair cannot move a newly valid install.
+    // Serialize the directory swap across application instances.
     let lock = File::options()
         .create(true)
         .truncate(false)
         .write(true)
         .open(root.join("vgmstream.lock"))?;
     lock.lock()?;
-    if executable(root).is_file() {
-        return Ok(());
-    }
     let target = root.join("vgmstream");
     let backup = tempfile::tempdir_in(root)?;
     let old = backup.path().join("incomplete");
@@ -183,10 +188,12 @@ pub(super) fn publish(root: &Path, stage: &Path) -> io::Result<()> {
     }
     match fs::rename(stage, &target) {
         Ok(()) => Ok(()),
-        Err(_) if executable(root).is_file() => Ok(()),
         Err(e) => {
             if old.exists() {
-                fs::rename(old, target)?;
+                if let Err(restore) = fs::rename(old, target) {
+                    let path = backup.keep();
+                    return Err(io::Error::other(format!("{restore} (backup: {})", path.display())));
+                }
             }
             Err(e)
         }

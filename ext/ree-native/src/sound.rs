@@ -1,13 +1,10 @@
 use super::*;
 use browser::sound::{Bank, tool};
-fn root() -> Result<PathBuf, String> {
-    nsh_core::data_dir().ok_or_else(|| "Missing application data folder".into())
-}
 fn cache() -> Result<PathBuf, String> {
-    Ok(root()?.join("cache/audio"))
+    storage::audio_cache()
 }
 fn tools() -> Result<PathBuf, String> {
-    Ok(root()?.join("tools"))
+    storage::tools()
 }
 fn cli() -> Result<PathBuf, String> {
     let path = tool::executable(&tools()?);
@@ -58,6 +55,7 @@ pub struct AudioEntry {
     pub index: u32,
     pub id: u32,
     pub size: f64,
+    pub duration: Option<f64>,
     pub language_id: Option<u32>,
 }
 
@@ -80,19 +78,22 @@ impl SoundBank {
     }
     /// A half-open page in bank order.
     pub fn entries(&self, start: u32, end: u32) -> Vec<AudioEntry> {
-        self.bank
-            .entries
-            .iter()
-            .enumerate()
-            .take(end as usize)
-            .skip(start as usize)
-            .map(|(i, e)| AudioEntry {
-                index: i as u32,
-                id: e.id,
-                size: e.size as f64,
-                language_id: e.language_id,
-            })
-            .collect()
+        self.page((start..end.min(self.count())).collect())
+    }
+    /// Bank indices in display order, including language variants.
+    pub fn matching(&self, text: String) -> Vec<u32> {
+        self.bank.entries.iter().enumerate().filter_map(|(i, e)| {
+            (text.is_empty() || i.to_string().contains(&text) || e.id.to_string().contains(&text))
+                .then_some(i as u32)
+        }).collect()
+    }
+    /// Read only the headers needed for this filtered page.
+    pub fn page(&self, indices: Vec<u32>) -> Vec<AudioEntry> {
+        let times = self.bank.durations(&indices);
+        indices.into_iter().zip(times).filter_map(|(index, duration)| {
+            let e = self.bank.entries.get(index as usize)?;
+            Some(AudioEntry { index, duration, id: e.id, size: e.size as f64, language_id: e.language_id })
+        }).collect()
     }
     /// Prepare a cancellable decode. Hold the resulting clip until AudioPlayer.dispose().
     pub fn preview(&self, index: u32) -> AudioPreview {
@@ -189,6 +190,10 @@ impl AudioCache {
     pub async fn clear() -> Result<f64, String> {
         bytes(true).await
     }
+    /// Folder holding the decoded WAVs.
+    pub fn folder() -> Result<String, String> {
+        Ok(display(cache()?))
+    }
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
 pub enum DecoderStatus {
@@ -208,10 +213,35 @@ impl Vgmstream {
             DecoderStatus::Missing
         })
     }
+    /// Installed release tag, local marker or unknown for older installations.
+    pub fn version() -> Result<Option<String>, String> {
+        let path = tools()?.join("vgmstream/version");
+        match std::fs::read_to_string(path) {
+            Ok(version) => Ok(Some(version)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(e.to_string()),
+        }
+    }
+    /// Directory containing the installed decoder.
+    pub fn folder() -> Result<String, String> {
+        Ok(display(tools()?.join("vgmstream")))
+    }
+    /// Pick an official release archive.
+    pub async fn pick_zip() -> Result<Option<String>, String> {
+        let paths = pick_paths(OpenDialog::files().filter(FileFilter::new("ZIP", ["zip"]))).await?;
+        Ok(paths.and_then(|v| v.into_iter().next()).map(display))
+    }
+    /// Remove the installed decoder and its libraries.
+    pub async fn remove() -> Result<(), String> {
+        let dir = tools()?.join("vgmstream");
+        blocking(move || std::fs::remove_dir_all(dir).map_err(|e| e.to_string()))
+            .await.map_err(|e| e.to_string())?
+    }
     /// Create an install request.
-    pub fn install() -> VgmstreamInstall {
+    pub fn install(file: Option<String>) -> VgmstreamInstall {
         VgmstreamInstall {
             progress: Arc::default(),
+            file,
             started: false,
         }
     }
@@ -220,6 +250,7 @@ impl Vgmstream {
 #[class]
 pub struct VgmstreamInstall {
     progress: Arc<browser::ExportProgress>,
+    file: Option<String>,
     started: bool,
 }
 #[class]
@@ -234,18 +265,21 @@ impl VgmstreamInstall {
         #[args(status)] on_progress: Callback<ExportStatus>,
     ) -> Result<bool, String> {
         let root = tools()?;
-        let p = this
+        let (p, file) = this
             .with_mut(|s| {
                 if s.started {
                     None
                 } else {
                     s.started = true;
-                    Some(s.progress.clone())
+                    Some((s.progress.clone(), s.file.take()))
                 }
             })
             .ok_or("Already started")?;
         let q = p.clone();
         let task = blocking(move || {
+            if let Some(file) = file {
+                return tool::install_local(&root, std::path::Path::new(&file), &q).map_err(|e| e.to_string());
+            }
             file_lists::runtime()?
                 .block_on(tool::install(&root, &q))
                 .map_err(|e| e.to_string())

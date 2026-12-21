@@ -112,6 +112,11 @@ filter:
   unknownKind: No extension
   empty: No files match the filters
 paks:
+  up: Move up
+  down: Move down
+  remove: Remove from list
+  reset: Restore default order
+  updating: Updating…
   provides: "%{provides} of %{entries} in use"
 inspector:
   none: No file selected
@@ -157,6 +162,10 @@ preview:
   meshes: "%{count} meshes"
   materials: "%{count} materials"
 settings:
+  logs: Logs
+  copyAll: Copy all
+  logFolder: Open log folder
+  emptyLogs: No logs yet
   open: Settings…
   title: Settings
   close: Close
@@ -179,8 +188,14 @@ settings:
   clearListCache: Clear
   audioCache: Audio preview cache
   clearAudioCache: Clear
-  dataFolder: Data folder
-  showDataFolder: Show
+  location: Storage location
+  changeLocation: Change…
+  defaultLocation: Restore default
+  moveFailed: "Could not move: %{reason}"
+  moveInside: Choose a folder outside the current logs, tools and cache folders
+  locationMissing: "%{folder} is not available; using the default location for now"
+  openStorage: Open
+  openFolder: Open folder
 model:
   oneMesh: "1 mesh"
   oneMaterial: "1 material"
@@ -203,6 +218,20 @@ model:
   shownFull: Shown full screen
   stage: Model preview
 sound:
+  decoder: Audio decoder
+  fromFile: Install from file…
+  again: Download again
+  download: Download
+  more: More
+  remove: Remove
+  missing: Not installed
+  installed: Installed
+  version: "Installed %{version}"
+  local: Installed (local file)
+  search: Search index or ID
+  empty: No matching audio
+  visibleWav: Export visible items as WAV…
+  visibleWem: Export visible items as WEM…
   menu: "Export audio"
   select: "Select audio %{index}"
   selectAll: "Select all audio"

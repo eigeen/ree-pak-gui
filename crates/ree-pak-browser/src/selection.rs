@@ -103,6 +103,23 @@ impl Selection {
         self.set_range(anchor.min(index), anchor.max(index) + 1);
     }
 
+    /// Selects what `base` holds and rows `start..end` (a drag's box over the rows), anchoring a later Shift-press at
+    /// `start`. `base` is the selection the drag began on: empty for a plain drag, the one before for an added box.
+    pub fn select_box(&mut self, base: &Selection, start: usize, end: usize) {
+        let end = end.min(self.len);
+        // A base of another listing (none taken yet) holds nothing of this one.
+        if base.len == self.len {
+            self.words.copy_from_slice(&base.words);
+            self.count = base.count;
+        } else {
+            self.clear();
+        }
+        if start < end {
+            self.set_range(start, end);
+            self.anchor = Some(start);
+        }
+    }
+
     pub fn select_all(&mut self) {
         self.set_range(0, self.len);
     }
@@ -139,6 +156,20 @@ impl Selection {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn box_adds_its_rows_to_the_base_and_drops_rows_it_leaves() {
+        let mut base = Selection::new(300);
+        base.toggle(5);
+        let mut selection = base.clone();
+        selection.select_box(&base, 60, 140);
+        selection.select_box(&base, 60, 70);
+        assert_eq!(selection.count(), 11);
+        assert!(selection.contains(5) && selection.contains(69) && !selection.contains(70));
+        assert_eq!(selection.anchor(), Some(60));
+        selection.select_box(&base, 400, 500);
+        assert_eq!(selection.count(), 1);
+    }
 
     #[test]
     fn shift_range_replaces_and_spans_word_boundaries() {

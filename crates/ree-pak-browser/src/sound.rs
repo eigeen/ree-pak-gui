@@ -1,5 +1,6 @@
 //! Wwise container indexing and one-pass extraction. Offsets are relative to the decoded bank.
 mod cache;
+mod duration;
 pub mod tool;
 pub use cache::{Preview, cache_bytes};
 #[cfg(test)]
@@ -32,6 +33,7 @@ pub struct Bank {
     base: Option<u64>,
     hash: u64,
     pub entries: Vec<Entry>,
+    decoded_durations: Option<Vec<Option<f64>>>,
 }
 impl Archive {
     pub fn is_sound_bank(&self, id: NodeId) -> bool {
@@ -212,12 +214,42 @@ impl Bank {
             hash: entry.hash(),
             base,
             entries: vec![],
+            decoded_durations: None,
             archive,
         };
-        let entries = index(&mut bank.stream()?, len, p)?;
+        let mut stream = bank.stream()?;
+        let entries = index(&mut stream, len, p)?;
+        // Compressed banks are forward-only. Walk them once on the open worker.
+        let decoded = if base.is_none() {
+            let mut order: Vec<_> = (0..entries.len()).collect();
+            order.sort_unstable_by_key(|&i| entries[i].offset);
+            let mut times = vec![None; entries.len()];
+            for i in order {
+                check(p)?;
+                times[i] = duration::read(&mut stream, &entries[i], p);
+            }
+            Some(times)
+        } else {
+            None
+        };
+        drop(stream);
+        bank.decoded_durations = decoded;
         bank.entries = entries;
         Ok(bank)
     }
+    /// Direct banks need only one file handle per visible page.
+    pub fn durations(&self, indices: &[u32]) -> Vec<Option<f64>> {
+        let mut stream = self.base.and_then(|_| self.stream().ok());
+        let progress = ExportProgress::default();
+        indices.iter().map(|&i| {
+            let entry = self.entries.get(i as usize)?;
+            match &self.decoded_durations {
+                Some(times) => times[i as usize],
+                None => duration::read(stream.as_mut()?, entry, &progress),
+            }
+        }).collect()
+    }
+
     fn stream(&self) -> io::Result<Stream<'_>> {
         let mut stream = Stream {
             raw: None,

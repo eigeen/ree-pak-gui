@@ -102,7 +102,7 @@ for /L %%i in (1,1,100000000) do rem waiting
 }
 
 #[test]
-fn repair_incomplete_install_and_keep_existing_winner() {
+fn repair_incomplete_install_and_replace_previous_version() {
     let t = tempfile::tempdir().unwrap();
     let root = t.path();
     fs::create_dir(root.join("vgmstream")).unwrap();
@@ -111,7 +111,7 @@ fn repair_incomplete_install_and_keep_existing_winner() {
         let stage = tempfile::tempdir_in(root).unwrap();
         fs::write(stage.path().join(tool::executable(root).file_name().unwrap()), content).unwrap();
         tool::publish(root, stage.path()).unwrap();
-        assert_eq!(fs::read(tool::executable(root)).unwrap(), b"first");
+        assert_eq!(fs::read(tool::executable(root)).unwrap(), content.as_bytes());
     }
     assert!(!root.join("vgmstream/old.dll").exists());
 }

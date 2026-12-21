@@ -20,6 +20,7 @@ import {
   type TextMatch,
 } from "ree-native";
 
+import { closeModelStage } from "./browser/ModelView";
 import { checkListUpdate, clearListState, getList, planList, takeListUpdate } from "./lists";
 
 export type Sort = { key: SortKey; descending: boolean };
@@ -144,6 +145,7 @@ export async function openPaths(paths: string[]) {
   try {
     const { choice, ready } = await planList(paths);
     const opened = await Archive.open(paths, ready);
+    originalPaks = opened.paks;
     show(opened, opened.root);
     if (choice && !ready) void useList(choice);
     else if (choice) void checkListUpdate(choice);
@@ -167,14 +169,17 @@ export async function openPakFiles() {
 }
 
 /** Puts `next` on screen at `node`, with fresh history and selection: node IDs of another tree mean nothing here. */
-function show(next: Archive, node: number) {
+function show(next: Archive, node: number, target: Place = { folder: node }) {
+  filtering = null;
   focusMemory.clear();
   batch(() => {
     expansions.set(new Map());
     autoViews.set(new Map());
     chosenViews.set(new Map());
+    closeModelStage();
+    textFilter.set("");
     archive.set(next);
-    place.set({ folder: node });
+    place.set(target);
     filter.set(null);
     backStack.set([]);
     forwardStack.set([]);
@@ -185,12 +190,18 @@ function show(next: Archive, node: number) {
 
 /** Names the open archive with `list`, staying in the same folder when the new names still have it. */
 async function applyList(list: ReadyList) {
+  const session = originalPaks;
+  await rebuilding();
+  if (session !== originalPaks) return;
   const current = archive();
   if (current == null) return;
   const folder = currentFolder();
   const path = folder == null ? "" : current.path(folder);
   const next = await current.withFileList(list);
-  if (archive() !== current) return;
+  if (archive() !== current || rebuilding()) {
+    if (session === originalPaks) await applyList(list);
+    return;
+  }
   show(next, next.resolve(path) ?? next.root);
 }
 
@@ -203,7 +214,39 @@ export async function applyListUpdate() {
   if (ready) await applyList(ready);
 }
 
+let originalPaks: string[] = [];
+export const rebuilding = signal<Promise<void> | null>(null);
+export function defaultOrder() {
+  const paths = archive()?.paks ?? [];
+  return paths.map((_, i) => i).sort((a, b) => originalPaks.indexOf(paths[a]) - originalPaks.indexOf(paths[b]));
+}
+
+/** Changes the order of the open archive's paks: pak `index` moves up, down or `to` a place, leaves the list, or every
+ * pak goes back to the order it was opened in. */
+export function changePak(index: number, action: "up" | "down" | "remove" | "reset" | { to: number }) {
+  const current = archive();
+  if (!current || rebuilding()) return;
+  const order = action === "reset" ? defaultOrder() : current.paks.map((_, i) => i);
+  if (action === "remove") order.splice(index, 1);
+  if (action === "up" || action === "down" || typeof action === "object") {
+    const to = typeof action === "object" ? action.to : index + (action === "up" ? -1 : 1);
+    if (to === index || to < 0 || to >= order.length) return;
+    order.splice(to, 0, ...order.splice(index, 1));
+  }
+  if (!order.length) return closeArchive();
+  rebuilding.set(current.reordered(order).then((next) => {
+    if (archive() !== current) return;
+    const here = place();
+    const node = "folder" in here ? next.resolve(current.path(here.folder)) : null;
+    const folder = node != null && next.row(node)?.isDir ? node : next.root;
+    const pak = "pak" in here ? order.indexOf(here.pak) : -1;
+    show(next, folder, pak >= 0 ? { pak } : "search" in here ? here : { folder });
+  }).catch((error) => console.error("Pak", error)).finally(() => rebuilding.set(null)));
+}
+
 export function closeArchive() {
+  originalPaks = [];
+  closeModelStage();
   clearListState();
   filtering = null;
   batch(() => {
@@ -471,6 +514,10 @@ export const selectRow = (row: number) => {
 export const toggleRow = (row: number) => changeSelection((l) => l.toggle(row));
 export const extendSelection = (row: number) => changeSelection((l) => l.extend(row));
 export const selectAll = () => changeSelection((l) => l.selectAll());
+/** Starts a drag's box over the rows: it adds to the selection with `additive`, else replaces it. */
+export const beginBox = (additive: boolean) => listing()?.beginBox(additive);
+/** Selects rows `start` up to `end` besides what the box began on. */
+export const boxSelect = (start: number, end: number) => changeSelection((l) => l.boxTo(start, end));
 export const clearSelection = () => changeSelection((l) => l.clearSelection());
 
 /** Files written to a folder the user picks: an export, a repack, a sound bank's media. Existing files it would

@@ -112,6 +112,11 @@ filter:
   unknownKind: 无扩展名
   empty: 没有符合筛选条件的文件
 paks:
+  up: 上移
+  down: 下移
+  remove: 从列表移除
+  reset: 恢复默认顺序
+  updating: 正在更新…
   provides: "生效 %{provides} / %{entries}"
 inspector:
   none: 未选择文件
@@ -157,6 +162,10 @@ preview:
   meshes: "%{count} 个网格"
   materials: "%{count} 个材质"
 settings:
+  logs: 日志
+  copyAll: 复制全部
+  logFolder: 打开日志文件夹
+  emptyLogs: 暂无日志
   open: 设置…
   title: 设置
   close: 关闭
@@ -179,8 +188,14 @@ settings:
   clearListCache: 清除
   audioCache: 音频试听缓存
   clearAudioCache: 清除
-  dataFolder: 数据文件夹
-  showDataFolder: 显示
+  location: 存储位置
+  changeLocation: 更改…
+  defaultLocation: 恢复默认
+  moveFailed: "未能移动：%{reason}"
+  moveInside: 请选择当前存储位置的日志、工具和缓存文件夹以外的位置
+  locationMissing: "找不到 %{folder}，本次使用默认位置"
+  openStorage: 打开
+  openFolder: 打开文件夹
 model:
   oneMesh: "1 个网格"
   oneMaterial: "1 个材质"
@@ -203,6 +218,20 @@ model:
   shownFull: 正在全屏预览
   stage: 模型预览
 sound:
+  decoder: 音频解码器
+  fromFile: 从文件安装…
+  again: 重新下载
+  download: 下载
+  more: 更多
+  remove: 移除
+  missing: 未安装
+  installed: 已安装
+  version: "已安装 %{version}"
+  local: 已安装（本地文件）
+  search: 搜索序号或 ID
+  empty: 没有匹配的音频
+  visibleWav: 导出显示的项为 WAV…
+  visibleWem: 导出显示的项为 WEM…
   menu: "导出音频"
   select: "选择第 %{index} 条音频"
   selectAll: "全选音频"

@@ -40,6 +40,8 @@ pub const UNKNOWN_DIR: &str = "_Unknown";
 
 #[derive(Debug, thiserror::Error)]
 pub enum ArchiveError {
+    #[error("Invalid or duplicate pak index")]
+    InvalidOrder,
     #[error("failed to open {path}: {source}")]
     Open { path: PathBuf, source: ree_pak_core::PakError },
     #[error("failed to read {path}: {source}")]
@@ -105,7 +107,7 @@ pub struct Archive {
 }
 
 struct PakSet {
-    paks: Vec<LoadedPak>,
+    paks: Vec<Arc<LoadedPak>>,
     winners: FxHashMap<u64, FileSlot>,
     summaries: Vec<PakSummary>,
     overridden_entries: Vec<Vec<(u64, u32)>>,
@@ -125,6 +127,24 @@ impl Archive {
             Some(list) => Self::with_names(source, list),
             None => Ok(Self::build(source, |_| None)),
         }
+    }
+
+    /// Reuse mapped files and names. A subset cannot introduce a new hash.
+    pub fn reordered(&self, order: &[u32]) -> Result<Self, ArchiveError> {
+        let mut seen = vec![false; self.paks().len()];
+        let mut paks = Vec::with_capacity(order.len());
+        for &index in order {
+            let i = index as usize;
+            let pak = self.paks().get(i).ok_or(ArchiveError::InvalidOrder)?;
+            if std::mem::replace(&mut seen[i], true) {
+                return Err(ArchiveError::InvalidOrder);
+            }
+            paks.push(pak.clone());
+        }
+        Ok(Self::build(Arc::new(PakSet::index(paks)), |hash| {
+            let id = self.node_of_hash(hash)?;
+            matches!(self.tree.get(id).kind, NodeKind::File { named: true, .. }).then(|| self.path(id))
+        }))
     }
 
     /// Builds another tree over the same pak handles and winning entries.
@@ -162,7 +182,7 @@ impl Archive {
         (self.named_files, self.source.winners.len())
     }
 
-    pub fn paks(&self) -> &[LoadedPak] {
+    pub fn paks(&self) -> &[Arc<LoadedPak>] {
         &self.source.paks
     }
 
@@ -273,7 +293,11 @@ impl Archive {
 
 impl PakSet {
     fn open(paths: &[PathBuf]) -> Result<Self, ArchiveError> {
-        let paks = paths.iter().map(|path| open_pak(path)).collect::<Result<Vec<_>, _>>()?;
+        let paks = paths.iter().map(|path| open_pak(path).map(Arc::new)).collect::<Result<Vec<_>, _>>()?;
+        Ok(Self::index(paks))
+    }
+
+    fn index(paks: Vec<Arc<LoadedPak>>) -> Self {
         let mut winners = FxHashMap::default();
         let mut repeated = Vec::new();
         // Index only records displaced by a later pak. The inspector looks up
@@ -316,7 +340,7 @@ impl PakSet {
                 summaries[pak as usize].overridden -= 1;
             }
         }
-        Ok(Self { paks, winners, summaries, overridden_entries })
+        Self { paks, winners, summaries, overridden_entries }
     }
 }
 

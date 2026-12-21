@@ -53,6 +53,7 @@ import {
 } from "../store";
 import { ExportItems, shortcutLabel, ShortcutItem } from "./ExportItems";
 import { formatSize } from "./format";
+import { createBoxSelect } from "./boxSelect";
 import { listingError } from "./listing";
 import { createFind, FindBar, FindMarks, Marked } from "./FindBar";
 
@@ -136,6 +137,23 @@ export function FileTable() {
       if (focus.keyboard !== false) host?.focus();
     });
   });
+
+  // A drag over the rows selects the ones its box spans; the keyboard goes on from the row it ended on.
+  const box = createBoxSelect(
+    {
+      rowHeight: ROW_HEIGHT,
+      offset: () => offset,
+      viewport: () => viewport,
+      scrollTo: (next) => {
+        offset = next;
+        list?.scrollToOffset({ offset: next, animated: false });
+      },
+    },
+    (row) => {
+      cursor = row;
+      host?.focus();
+    },
+  );
 
   /** Whether row `row` is selected (none past either end), read again when the selection changes. */
   const isSelected = (row: number) => {
@@ -340,46 +358,55 @@ export function FileTable() {
       >
         <View style={{ width: contentWidth(), height: table().height }}>
           <Header columns={columns()} outline={layout() === "folder"} onResize={resize} />
-          <List
-            ref={(ref) => {
-              list = ref;
-            }}
-            class="flex-1"
-            each={shown() ?? NO_ROWS}
-            keyExtractor={(row) => String(row.node)}
-            estimatedItemSize={ROW_HEIGHT}
-            onScroll={(event) => {
-              offset = event.offset.y;
-            }}
-            onLayout={(event) => {
-              const first = viewport === 0;
-              viewport = event.bounds.size.height;
-              if (first && cursor != null) bringIntoView(cursor);
-            }}
-            empty={
-              <View class="flex-1 items-center justify-center py-16">
-                <Text class="text-[13px] text-muted-foreground">{emptyText()}</Text>
-              </View>
-            }
-          >
-            {(row, index) => (
-              <RowView
-                row={row()}
-                index={index()}
-                selected={isSelected(index())}
-                joinsAbove={isSelected(index() - 1)}
-                joinsBelow={isSelected(index() + 1)}
-                opacity={fade(index())}
-                columns={columns()}
-                outline={layout() === "folder"}
-                mark={mark()}
-                onPress={(event) => press(index(), event)}
-                onToggle={() => toggleFolder(index(), false)}
-                onMenu={() => menuOn(index())}
-                menu={() => <RowMenu node={row().node} flat={layout() !== "folder"} />}
-              />
-            )}
-          </List>
+          <View ref={box.setHost} class="flex-1 overflow-hidden" {...box.handlers}>
+            <List
+              ref={(ref) => {
+                list = ref;
+              }}
+              class="flex-1"
+              each={shown() ?? NO_ROWS}
+              keyExtractor={(row) => String(row.node)}
+              estimatedItemSize={ROW_HEIGHT}
+              onScroll={(event) => {
+                offset = event.offset.y;
+              }}
+              onLayout={(event) => {
+                const first = viewport === 0;
+                viewport = event.bounds.size.height;
+                if (first && cursor != null) bringIntoView(cursor);
+              }}
+              empty={
+                <View class="flex-1 items-center justify-center py-16">
+                  <Text class="text-[13px] text-muted-foreground">{emptyText()}</Text>
+                </View>
+              }
+            >
+              {(row, index) => (
+                <RowView
+                  row={row()}
+                  index={index()}
+                  selected={isSelected(index())}
+                  joinsAbove={isSelected(index() - 1)}
+                  joinsBelow={isSelected(index() + 1)}
+                  opacity={fade(index())}
+                  columns={columns()}
+                  outline={layout() === "folder"}
+                  mark={mark()}
+                  onPress={(event) => press(index(), event)}
+                  onToggle={() => toggleFolder(index(), false)}
+                  onMenu={() => menuOn(index())}
+                  menu={() => <RowMenu node={row().node} flat={layout() !== "folder"} />}
+                />
+              )}
+            </List>
+            <If when={box.rect()}>
+              {(rect) => (
+                <View class="absolute rounded-[3px] border border-selection" style={{ left: rect().x, top: rect().y, width: rect().width, height: rect().height, pointerEvents: "none" }}>
+                  <View class="absolute inset-0 bg-selection opacity-20" />
+                </View>
+              )}
+            </If>
+          </View>
         </View>
       </Scroll>
       <If when={finder.found()}>

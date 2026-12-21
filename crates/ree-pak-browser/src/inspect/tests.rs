@@ -37,6 +37,16 @@ fn reports_package_counts_and_earlier_versions_from_nearest_to_farthest() {
     assert_eq!(file.path, name);
     assert_eq!((file.named, file.size, file.compressed_size, file.pak), (true, 4, 4, 2));
     assert_eq!(file.overrides, [Override { pak: 1, size: 8 }, Override { pak: 0, size: 3 }]);
+    let moved = archive.reordered(&[2, 0, 1]).unwrap();
+    let Details::File(winner) = moved.details(moved.resolve(name).unwrap()).unwrap() else { panic!() };
+    assert_eq!((winner.size, winner.pak), (8, 2));
+    assert_eq!(winner.overrides, [Override { pak: 1, size: 3 }, Override { pak: 0, size: 4 }]);
+    let removed = moved.reordered(&[0, 1]).unwrap();
+    let Details::File(winner) = removed.details(removed.resolve(name).unwrap()).unwrap() else { panic!() };
+    assert_eq!((winner.size, winner.pak), (3, 1));
+    assert_eq!(winner.overrides, [Override { pak: 0, size: 4 }]);
+    assert_eq!(removed.pak_summaries()[1].provides, 2);
+    assert_eq!(removed.pak_summaries()[0].overridden, 1);
     let Details::Folder(folder) = archive.details(archive.resolve("natives").unwrap()).unwrap() else {
         panic!("expected a folder")
     };

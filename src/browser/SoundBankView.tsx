@@ -1,14 +1,15 @@
 // A sound bank's media, one row each: a press plays it, decoded to WAV by vgmstream, which is downloaded the first time
 // it is needed. The bank's media export as WAV or as the WEM they are stored as.
-import { AudioPlayer, cleanup, effect, List, resource, signal, Text, token, View, type ReadonlyListSource } from "nsh";
-import { Button as BaseButton } from "nsh/base";
+import { AudioPlayer, computed, cleanup, effect, List, resource, signal, Text, token, View, type ReadonlyListSource } from "nsh";
+import { Button as BaseButton, Input } from "nsh/base";
 import { t } from "nsh/i18n";
-import { Vgmstream, type Archive, type AudioClip, type AudioEntry, type AudioFormat, type AudioPreview, type SoundBank, type VgmstreamInstall } from "ree-native";
+import { type Archive, type AudioClip, type AudioEntry, type AudioFormat, type AudioPreview, type SoundBank } from "ree-native";
 
 import { Button } from "@/components/ui/button";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/menu";
 import { Progress } from "@/components/ui/progress";
 import { Icon } from "@/lib/ui/icons";
+import { decoder, decoderError, job, manageDecoder, percent } from "../decoder";
 import { isExporting, writeOutput } from "../store";
 import { CheckBox } from "../ui/CheckBox";
 import { Pause, Play } from "../ui/glyphs";
@@ -51,7 +52,6 @@ type Playing = { index: number; state: "decoding" | "playing" | "paused" | "ende
 function Bank(props: { bank: SoundBank }) {
   const playing = signal<Playing | null>(null);
   const error = signal<string | null>(null);
-  const decoder = signal(Vgmstream.status());
   /** The entry to play once the decoder is installed. */
   let waiting: number | null = null;
   let current: { preview: AudioPreview; clip: AudioClip | null; player: AudioPlayer | null } | null = null;
@@ -122,9 +122,19 @@ function Bank(props: { bank: SoundBank }) {
     }
   };
 
+  effect(() => {
+    if (decoder() !== "installed" || waiting == null) return;
+    const next = waiting;
+    waiting = null;
+    void play(next);
+  });
+  const width = signal(300);
+  const query = signal("");
   const selected = signal(new Set<number>());
   effect(() => {
     void props.bank;
+    query.set("");
+    error.set(null);
     selected.set(new Set<number>());
     stop();
     playing.set(null);
@@ -135,59 +145,77 @@ function Bank(props: { bank: SoundBank }) {
     if (!next.delete(index)) next.add(index);
     selected.set(next);
   };
-  const all = () => Array.from({ length: props.bank.count }, (_, i) => i);
-  const checked = () => selected().size > 0 && selected().size === props.bank.count;
+  const visible = computed(() => props.bank.matching(query().trim()));
+  const filtering = () => query().trim() !== "";
+  const checked = () => visible().length > 0 && visible().every((i) => selected().has(i));
+  const toggleAll = () => {
+    const next = new Set(selected());
+    const remove = checked();
+    for (const i of visible()) {
+      if (remove) next.delete(i);
+      else next.add(i);
+    }
+    selected.set(next);
+  };
   const exportMedia = (format: AudioFormat) => {
     const source = props.bank;
-    const indices = selected().size ? [...selected()] : all();
+    const indices = selected().size ? [...selected()] : visible();
     void writeOutput((dest) => source.export(indices, dest, format));
   };
 
   return (
-    <View class="flex-1">
+    <View class="flex-1" onLayout={({ bounds }) => width.set(bounds.size.width)}>
       <View class="h-8 flex-row items-center gap-1 px-2">
-        <CheckBox label={t("sound.selectAll")} checked={checked()} partial={!checked() && selected().size > 0}
-          onPress={() => selected.set(new Set(checked() ? [] : all()))} />
-        <Text class="flex-1 text-xs text-muted-foreground">{selected().size
+        <CheckBox label={t("sound.selectAll")} checked={checked()} partial={!checked() && visible().some((i) => selected().has(i))}
+          onPress={toggleAll} />
+        <Text class="text-xs text-muted-foreground line-clamp-1">{filtering()
+          ? `${formatCount(visible().length)} / ${formatCount(props.bank.count)}`
+          : selected().size
           ? t("sound.selected", { count: formatCount(selected().size) })
           : t("sound.count", { count: formatCount(props.bank.count) })}</Text>
+        <View class="flex-1 items-end">
+          <Input class="h-6 w-full max-w-40 rounded-md bg-field px-2 text-xs text-foreground" accessibilityLabel={t("sound.search")}
+          placeholder={t("sound.search")} value={query()} onChange={({ value }) => query.set(value)} />
+        </View>
         <Menu>
           <MenuTrigger>
-            <Button size="sm" variant="ghost" accessibilityLabel={t("sound.menu")} disabled={isExporting() || props.bank.count === 0}>
+            <Button size="sm" variant="ghost" accessibilityLabel={t("sound.menu")} disabled={isExporting() || (!selected().size && !visible().length)}>
               {t("sound.export")}
             </Button>
           </MenuTrigger>
           <MenuContent align="end" minWidth={176}>
-            <MenuItem disabled={decoder() === "missing"} onSelect={() => exportMedia("wav")}>{selected().size ? t("sound.selectedWav") : t("sound.exportWav")}</MenuItem>
-            <MenuItem onSelect={() => exportMedia("wem")}>{selected().size ? t("sound.selectedWem") : t("sound.exportWem")}</MenuItem>
+            <MenuItem disabled={decoder() === "missing"} onSelect={() => exportMedia("wav")}>{selected().size ? t("sound.selectedWav") : filtering() ? t("sound.visibleWav") : t("sound.exportWav")}</MenuItem>
+            <MenuItem onSelect={() => exportMedia("wem")}>{selected().size ? t("sound.selectedWem") : filtering() ? t("sound.visibleWem") : t("sound.exportWem")}</MenuItem>
           </MenuContent>
         </Menu>
       </View>
+      <If when={!visible().length}><Text class="px-3 py-2 text-xs text-muted-foreground">{t("sound.empty")}</Text></If>
       <List
         class="flex-1"
-        each={entries(props.bank)}
+        each={entries(props.bank, visible())}
         estimatedItemSize={ROW_HEIGHT}
-        keyExtractor={(_, index) => String(index)}
+        keyExtractor={(entry) => String(entry.index)}
       >
         {(entry) => {
           const active = () => playing()?.index === entry().index;
           const sounding = () => active() && playing()?.state === "playing";
           return (
-            <View class="mx-2 flex-row items-center gap-1" style={{ height: ROW_HEIGHT }}>
+            <View class="mx-1 flex-row items-center" style={{ height: ROW_HEIGHT }}>
               <CheckBox label={t("sound.select", { index: entry().index })} checked={selected().has(entry().index)} onPress={() => toggleEntry(entry().index)} />
               <BaseButton
                 accessibilityLabel={t("sound.play", { index: entry().index })}
                 onPress={() => void play(entry().index)}
-                class={`flex-1 flex-row items-center gap-2 rounded-md px-1 ${active() ? "bg-hover" : "hover:bg-hover"}`}
+                class={`flex-1 flex-row items-center gap-0.5 rounded-md px-0.5 ${active() ? "bg-hover" : "hover:bg-hover"}`}
                 style={{ height: ROW_HEIGHT }}
               >
-                <Icon icon={sounding() ? Pause : Play} size={12} tint={token(active() ? "primary" : "muted-foreground") as string} />
-                <Text class="w-10 text-xs text-muted-foreground">{entry().index}</Text>
-                <Text class="flex-1 font-mono text-xs text-foreground">{entry().id}</Text>
+                <If when={width() >= 280}><Icon icon={sounding() ? Pause : Play} size={12} tint={token(active() ? "primary" : "muted-foreground") as string} /></If>
+                <Text class="w-8 text-xs text-muted-foreground">{entry().index}</Text>
+                <Text class="flex-1 font-mono text-xs text-foreground line-clamp-1">{entry().id}</Text>
                 <If when={entry().languageId}>
-                  {(language) => <Text class="text-xs text-muted-foreground">{t("sound.language", { id: language() })}</Text>}
+                  {(language) => <Text class="text-xs text-muted-foreground">{width() < 290 ? language() : t("sound.language", { id: language() })}</Text>}
                 </If>
-                <Text class="w-16 text-end text-xs text-muted-foreground">{formatSize(entry().size)}</Text>
+                <Text class="w-12 text-end text-xs text-muted-foreground">{entry().duration == null ? "" : clock(entry().duration!)}</Text>
+                <Text class="w-12 text-end text-xs text-muted-foreground line-clamp-1">{formatSize(entry().size)}</Text>
               </BaseButton>
             </View>
           );
@@ -198,26 +226,20 @@ function Bank(props: { bank: SoundBank }) {
         error={error()}
         decoder={decoder()}
         onToggle={toggle}
-        onInstalled={() => {
-          decoder.set("installed");
-          const next = waiting;
-          waiting = null;
-          if (next != null) void play(next);
-        }}
       />
     </View>
   );
 }
 
-function entries(bank: SoundBank): ReadonlyListSource<AudioEntry> {
+function entries(bank: SoundBank, indices: number[]): ReadonlyListSource<AudioEntry> {
   const cache = new Map<number, AudioEntry>();
   return {
-    length: bank.count,
+    length: indices.length,
     at(index) {
       let row = cache.get(index);
       if (!row) {
         const start = index - (index % BLOCK);
-        bank.entries(start, start + BLOCK).forEach((r, k) => cache.set(start + k, r));
+        bank.page(indices.slice(start, start + BLOCK)).forEach((r, k) => cache.set(start + k, r));
         row = cache.get(index)!;
       }
       return row;
@@ -231,12 +253,11 @@ function PlayerBar(props: {
   error: string | null;
   decoder: "missing" | "installed";
   onToggle: () => void;
-  onInstalled: () => void;
 }) {
   return (
     <View class="min-h-10 flex-row items-center gap-3 border-t border-border px-4 py-1.5">
       <If when={props.decoder === "missing"} else={<Transport playing={props.playing} error={props.error} onToggle={props.onToggle} />}>
-        <DecoderInstall onInstalled={props.onInstalled} />
+        <DecoderInstall />
       </If>
     </View>
   );
@@ -269,35 +290,20 @@ function Transport(props: { playing: Playing | null; error: string | null; onTog
 }
 
 /** Downloads vgmstream, which plays and exports WAV: once, asked for here where it is needed. */
-function DecoderInstall(props: { onInstalled: () => void }) {
-  const job = signal<VgmstreamInstall | null>(null);
-  const percent = signal(0);
-  const error = signal<string | null>(null);
-  const install = async () => {
-    const next = Vgmstream.install();
-    job.set(next);
-    error.set(null);
-    percent.set(0);
-    try {
-      const done = await next.run((status) => percent.set(status.bytesTotal > 0 ? (status.bytesDone / status.bytesTotal) * 100 : 0));
-      if (done) props.onInstalled();
-    } catch (reason) {
-      console.error("sound: decoder not installed", reason);
-      error.set(reason instanceof Error ? reason.message : String(reason));
-    } finally {
-      job.set(null);
-    }
-  };
-  cleanup(() => job()?.cancel());
+function DecoderInstall() {
+  const error = decoderError;
   return (
     <If
       when={job()}
       else={
         <>
           <Text class={`flex-1 text-[13px] ${error() ? "text-destructive line-clamp-2" : "text-muted-foreground"}`}>{error() ?? t("sound.decoderNeeded")}</Text>
-          <Button size="sm" variant="outline" onPress={() => void install()}>
+          <Button size="sm" variant="outline" onPress={() => void manageDecoder("download")}>
             {error() ? t("sound.retry") : t("sound.getDecoder")}
           </Button>
+          <If when={error()}>
+            <Button size="sm" variant="outline" onPress={() => void manageDecoder("file")}>{t("sound.fromFile")}</Button>
+          </If>
         </>
       }
     >

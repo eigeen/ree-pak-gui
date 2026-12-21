@@ -1,16 +1,20 @@
 // The settings window: its panes listed down the side, the open one beside them; a change takes effect at once.
-import { appInfo, openUrl, signal, Scroll, Text, token, View, type JSX } from "nsh";
+import { Clipboard, cleanup, computed, effect, List, type ListRef, appInfo, openUrl, signal, Scroll, Text, token, View, type JSX } from "nsh";
 import { Button as BaseButton, Dialog } from "nsh/base";
 import { t } from "nsh/i18n";
-import { AudioCache, Desktop, FileLists } from "ree-native";
+import { AudioCache, Desktop, FileLists, Logs, StorageLocation } from "ree-native";
 
+import { Progress } from "@/components/ui/progress";
+import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/menu";
+import { busy, decoder, decoderError, job, manageDecoder, percent, version } from "../decoder";
 import { Button } from "@/components/ui/button";
 import { formatSize } from "../browser/format";
 import { clearListCache } from "../lists";
 import { currentArchive } from "../store";
-import { Icon, Info, X, type IconNode } from "@/lib/ui/icons";
+import { line, logs } from "../log";
+import { Check, Copy, Icon, Info, X, type IconNode } from "@/lib/ui/icons";
 import { Segmented } from "../ui/segmented";
-import { Sliders } from "../ui/glyphs";
+import { List as ListIcon, Sliders } from "../ui/glyphs";
 import { Group, Choice, Row } from "./parts";
 import { settings, updateSettings, type Appearance, type Language } from "./store";
 import { checkForUpdates } from "../update";
@@ -25,6 +29,7 @@ interface Pane {
 
 const PANES: Pane[] = [
   { label: () => t("settings.general"), icon: Sliders, view: GeneralPane },
+  { label: () => t("settings.logs"), icon: ListIcon, view: LogPane },
   { label: () => t("settings.about"), icon: Info, view: AboutPane },
 ];
 
@@ -67,11 +72,56 @@ export function SettingsWindow() {
             <Icon icon={X} size={14} tint={token("muted-foreground") as string} />
           </BaseButton>
         </View>
-        <Scroll class="flex-1" contentClass="gap-5 px-6 pt-2 pb-6">
-          {() => pane().view()}
-        </Scroll>
+        <If when={pane().view === LogPane} else={
+          <Scroll class="flex-1" contentClass="gap-5 px-6 pt-2 pb-6">
+            {() => pane().view()}
+          </Scroll>
+        }>
+          <LogPane />
+        </If>
       </View>
     </Dialog>
+  );
+}
+
+function LogPane() {
+  const rows = computed(logs);
+  const copied = signal(false);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let list: ListRef | null = null;
+  effect(() => {
+    if (rows().length) queueMicrotask(() => list?.scrollToEnd({ animated: false }));
+  });
+  cleanup(() => { if (timer != null) clearTimeout(timer); });
+  const copy = async () => {
+    await Clipboard.writeText(rows().map(line).join("\n"));
+    copied.set(true);
+    if (timer != null) clearTimeout(timer);
+    timer = setTimeout(() => copied.set(false), 1500);
+  };
+  return (
+    <View class="flex-1 gap-3 px-6 pb-5">
+      <View class="flex-row gap-2">
+        <Button size="sm" variant="outline" icon={copied() ? Check : Copy} disabled={!rows().length} onPress={() => void copy()}>{t("settings.copyAll")}</Button>
+        <Button size="sm" variant="outline" onPress={() => void Desktop.openFolder(Logs.folder())}>{t("settings.logFolder")}</Button>
+      </View>
+      <If when={rows().length > 0} else={
+        <View class="flex-1 items-center justify-center"><Text class="text-xs text-muted-foreground">{t("settings.emptyLogs")}</Text></View>
+      }>
+        <List class="flex-1" each={rows()} estimatedItemSize={24} keyExtractor={(row) => String(row.id)}
+          ref={(ref) => { list = ref; }} onLayout={() => list?.scrollToEnd({ animated: false })}>
+          {(entry) => (
+            <View class="flex-row gap-2 py-1">
+              <Text class="font-mono text-xs text-muted-foreground">{entry().time}</Text>
+              <If when={entry().level !== "info"}>
+                <Text class={`font-mono text-xs ${entry().level === "warn" ? "text-warning" : entry().level === "error" ? "text-destructive" : "text-muted-foreground"}`}>{entry().level}</Text>
+              </If>
+              <Text class="flex-1 font-mono text-xs text-foreground">{entry().text}</Text>
+            </View>
+          )}
+        </List>
+      </If>
+    </View>
   );
 }
 
@@ -79,12 +129,55 @@ function GeneralPane() {
   return (
     <>
       <DisplayGroup />
+      <DecoderGroup />
       <StorageGroup />
     </>
   );
 }
 
-/** The downloaded lists' size, and once cleared what clearing freed; the list in use stays. */
+function DecoderGroup() {
+  const installed = () => decoder() === "installed";
+  const detail = () => {
+    if (job()) return t("sound.downloading");
+    if (!installed()) return t("sound.missing");
+    if (version() === "local") return t("sound.local");
+    return version() ? t("sound.version", { version: version()! }) : t("sound.installed");
+  };
+  return (
+    <Group title={t("sound.decoder")}>
+      <Row label="vgmstream" detail={detail()}>
+        <If when={job()} else={
+          <>
+            <Button size="sm" variant="outline" disabled={busy()} onPress={() => void manageDecoder("download")}>
+              {installed() ? t("sound.again") : t("sound.download")}
+            </Button>
+            <Button size="sm" variant="outline" disabled={busy()} onPress={() => void manageDecoder("file")}>{t("sound.fromFile")}</Button>
+            <If when={installed()}>
+              <Menu>
+                <MenuTrigger><Button size="sm" variant="outline" disabled={busy()}>{t("sound.more")}</Button></MenuTrigger>
+                <MenuContent align="end">
+                  <MenuItem onSelect={() => void manageDecoder("show")}>{t("settings.openFolder")}</MenuItem>
+                  <MenuItem onSelect={() => void manageDecoder("remove")}>{t("sound.remove")}</MenuItem>
+                </MenuContent>
+              </Menu>
+            </If>
+          </>
+        }>
+          {(running) => (
+            <>
+              <Progress class="w-40" value={percent()} indeterminate={!percent()} accessibilityLabel={t("sound.downloading")} />
+              <Button size="sm" variant="ghost" onPress={() => running().cancel()}>{t("export.cancel")}</Button>
+            </>
+          )}
+        </If>
+      </Row>
+      <If when={decoderError()}><Text class="py-1 text-xs text-destructive">{decoderError()}</Text></If>
+    </Group>
+  );
+}
+
+/** Where the app keeps its files, which the user can move elsewhere, and each cache: its size, a way to free it, its
+ * folder. Clearing the lists keeps the one in use. */
 function StorageGroup() {
   const size = signal<number | null>(null);
   const freed = signal<number | null>(null);
@@ -109,21 +202,69 @@ function StorageGroup() {
     const now = size();
     return now == null ? undefined : formatSize(now);
   };
-  const folder = FileLists.cacheFolder();
   return (
     <Group title={t("settings.storage")}>
+      <LocationRow />
       <Row label={t("settings.listCache")} detail={detail()}>
         <Button size="sm" variant="outline" pending={clearing()} disabled={!size()} onPress={() => void clear()}>
           {t("settings.clearListCache")}
         </Button>
+        <OpenFolder path={FileLists.cacheFolder} />
       </Row>
       <AudioCacheRow />
-      <Row label={t("settings.dataFolder")} detail={folder}>
-        <Button size="sm" variant="outline" onPress={() => void Desktop.reveal(folder)}>
-          {t("settings.showDataFolder")}
-        </Button>
-      </Row>
     </Group>
+  );
+}
+
+/** The folder the logs, tools and caches are in; a move takes them along. */
+function LocationRow() {
+  const folder = signal(StorageLocation.folder());
+  const missing = signal(StorageLocation.unavailable());
+  const isDefault = signal(StorageLocation.isDefault());
+  // Restoring the default also forgets a chosen folder that is not there.
+  const custom = () => !isDefault() || missing() != null;
+  const moving = signal(false);
+  const failed = signal<string | null>(null);
+  const move = async (to: "pick" | "default") => {
+    const target = to === "pick" ? await Desktop.pickFolder(folder()) : null;
+    if (to === "pick" && !target) return;
+    moving.set(true);
+    failed.set(null);
+    try {
+      await StorageLocation.moveTo(target);
+    } catch (error) {
+      console.error("settings: storage not moved", error);
+      const reason = String(error);
+      failed.set(reason.includes("inside-storage") ? t("settings.moveInside") : t("settings.moveFailed", { reason }));
+    } finally {
+      folder.set(StorageLocation.folder());
+      isDefault.set(StorageLocation.isDefault());
+      missing.set(StorageLocation.unavailable());
+      moving.set(false);
+    }
+  };
+  return (
+    <>
+      <Row label={t("settings.location")} detail={folder()}>
+        <Button size="sm" variant="outline" pending={moving()} onPress={() => void move("pick")}>{t("settings.changeLocation")}</Button>
+        <If when={custom()}>
+          <Button size="sm" variant="outline" disabled={moving()} onPress={() => void move("default")}>{t("settings.defaultLocation")}</Button>
+        </If>
+        <OpenFolder path={folder} />
+      </Row>
+      <If when={missing()}>{(lost) => <Text class="py-1 text-xs text-warning">{t("settings.locationMissing", { folder: lost() })}</Text>}</If>
+      <If when={failed()}><Text class="py-1 text-xs text-destructive">{failed()}</Text></If>
+    </>
+  );
+}
+
+/** Opens the folder `path` gives at the press: it follows a move. */
+function OpenFolder(props: { path: () => string }) {
+  const open = () => Desktop.openFolder(props.path()).catch((error) => console.error("settings: folder not opened", error));
+  return (
+    <Button size="sm" variant="outline" onPress={() => void open()}>
+      {t("settings.openStorage")}
+    </Button>
   );
 }
 
@@ -149,6 +290,7 @@ function AudioCacheRow() {
       <Button size="sm" variant="outline" pending={clearing()} disabled={!size()} onPress={() => void clear()}>
         {t("settings.clearAudioCache")}
       </Button>
+      <OpenFolder path={AudioCache.folder} />
     </Row>
   );
 }

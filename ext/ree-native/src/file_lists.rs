@@ -263,9 +263,7 @@ impl ReadyList {
 }
 
 fn cache_root() -> Result<PathBuf, String> {
-    nsh_core::cache_dir()
-        .map(|root| root.join("file-lists"))
-        .ok_or_else(|| "Application cache is unavailable".to_owned())
+    super::storage::file_lists()
 }
 
 pub(super) fn runtime() -> Result<&'static tokio::runtime::Runtime, String> {
