@@ -16,6 +16,7 @@ import {
   currentListing,
   currentPlace,
   extendSelection,
+  hasThumbnail,
   openViewer,
   requestedFocus,
   reveal,
@@ -25,6 +26,7 @@ import {
 } from "../store";
 import { RowMenu } from "./FileTable";
 import { listingError } from "./listing";
+import { settings } from "../settings/store";
 import { cachedThumbnail, requestThumbnail } from "./thumbnails";
 
 export function ThumbnailGrid() {
@@ -32,7 +34,7 @@ export function ThumbnailGrid() {
   let host: ViewRef | undefined;
   const listing = currentListing;
   const width = signal(0);
-  const columns = () => Math.max(1, Math.floor((width() - 2 * INSET) / TILE_WIDTH));
+  const columns = () => Math.max(1, Math.floor((width() - 2 * INSET) / tileWidth()));
   /** Where the grid is scrolled and how tall its viewport is, to bring a tile into view only when it is not. */
   let offset = 0;
   let viewport = 0;
@@ -60,9 +62,9 @@ export function ThumbnailGrid() {
   const bringIntoView = (row: number) => {
     // Not laid out yet: the first layout brings the cursor in.
     if (viewport === 0) return;
-    const top = Math.floor(row / columns()) * TILE_HEIGHT;
+    const top = Math.floor(row / columns()) * tileHeight();
     if (top < offset) list?.scrollToOffset({ offset: top, animated: false });
-    else if (top + TILE_HEIGHT > offset + viewport) list?.scrollToOffset({ offset: top + TILE_HEIGHT - viewport, animated: false });
+    else if (top + tileHeight() > offset + viewport) list?.scrollToOffset({ offset: top + tileHeight() - viewport, animated: false });
   };
 
   effect(() => {
@@ -89,8 +91,8 @@ export function ThumbnailGrid() {
   // A folder opens, a texture opens in the viewer; in a flat listing another file opens its folder.
   const open = (row: number) => {
     const target = rowAt(row);
-    if (target?.kind === "tex") openViewer(row);
-    else if (target && (target.isDir || listing()?.flat)) reveal(target.node);
+    if (openViewer(row)) return;
+    if (target && (target.isDir || listing()?.flat)) reveal(target.node);
   };
 
   const moveTo = (row: number, extend = false) => {
@@ -181,7 +183,7 @@ export function ThumbnailGrid() {
           each={listing() ? source() : NO_ROWS}
           keyExtractor={(row) => String(row.node)}
           numColumns={columns()}
-          estimatedItemSize={TILE_HEIGHT}
+          estimatedItemSize={tileHeight()}
           contentStyle={{ paddingHorizontal: INSET }}
           onScroll={(event) => {
             offset = event.offset.y;
@@ -214,8 +216,8 @@ export function ThumbnailGrid() {
   );
 }
 
-/** One item: its thumbnail or icon on a square, its name under it. A selected item's square and name take the
- * selection's colors, as Finder's icon view. */
+/** One item: its thumbnail or icon on a square, its name under it, on one ground that shows the pointer and the
+ * selection. */
 function Tile(props: {
   archive: Archive;
   row: Row;
@@ -226,29 +228,24 @@ function Tile(props: {
   flat: boolean;
 }) {
   const body = (
-    <View class="items-center gap-1.5 pt-2" style={{ width: props.width, height: TILE_HEIGHT }} onPress={props.onPress}>
-      <View
-        class={`items-center justify-center rounded-lg ${props.selected ? "bg-hover" : ""}`}
-        style={{ width: THUMB + 8, height: THUMB + 8 }}
-      >
-        <If
-          when={props.row.kind === "tex"}
-          else={
-            <Icon
-              icon={props.row.isDir ? Folder : File}
-              size={props.row.isDir ? 56 : 44}
-              weight={1}
-              tint={(props.row.isDir ? token("primary") : token("muted-foreground")) as string}
-            />
-          }
-        >
-          <Thumbnail archive={props.archive} node={props.row.node} />
-        </If>
-      </View>
-      <View class={`max-w-full rounded px-1.5 ${props.selected ? "bg-selection" : ""}`}>
-        <Text class={`text-center text-[13px] line-clamp-2 ${props.selected ? "text-selection-foreground" : "text-foreground"}`}>
-          {props.row.name}
-        </Text>
+    <View style={{ width: props.width, height: tileHeight(), padding: 2 }} onPress={props.onPress}>
+      <View class={`flex-1 items-center gap-1 rounded-lg px-1.5 pt-1.5 ${props.selected ? "bg-selected" : "hover:bg-hover"}`}>
+        <View class="items-center justify-center" style={{ width: thumb() + 8, height: thumb() + 8 }}>
+          <If
+            when={hasThumbnail(props.row)}
+            else={
+              <Icon
+                icon={props.row.isDir ? Folder : File}
+                size={Math.round(thumb() * (props.row.isDir ? 0.55 : 0.45))}
+                weight={1}
+                tint={token(props.row.isDir ? "muted-foreground" : "subtle") as string}
+              />
+            }
+          >
+            <Thumbnail archive={props.archive} node={props.row.node} />
+          </If>
+        </View>
+        <Text class="max-w-full text-center text-[13px] text-foreground line-clamp-2">{props.row.name}</Text>
       </View>
     </View>
   );
@@ -262,12 +259,12 @@ function Tile(props: {
       popupEndingStyle={chrome.popupEndingStyle}
       backdropStyle={chrome.backdropStyle}
     >
-      <RowMenu node={props.row.node} flat={props.flat} />
+      <RowMenu row={props.row} flat={props.flat} />
     </ContextMenu>
   );
 }
 
-/** A texture's thumbnail, decoded while the tile is in view; its icon until then, or when it cannot be. */
+/** A texture's or a model's thumbnail, made while the tile is in view; its icon until then, or when it cannot be. */
 function Thumbnail(props: { archive: Archive; node: number }) {
   const texture = signal<Texture | null | undefined>(undefined);
   effect(() => {
@@ -279,8 +276,8 @@ function Thumbnail(props: { archive: Archive; node: number }) {
     });
   });
   return (
-    <If when={texture()} else={<Icon icon={File} size={44} weight={1} tint={token("muted-foreground") as string} />}>
-      {(tex) => <TextureImage texture={tex().key} style={{ width: THUMB, height: THUMB, objectFit: "contain" }} />}
+    <If when={texture()} else={<Icon icon={File} size={Math.round(thumb() * 0.45)} weight={1} tint={token("subtle") as string} />}>
+      {(tex) => <TextureImage texture={tex().key} style={{ width: thumb(), height: thumb(), objectFit: "contain" }} />}
     </If>
   );
 }
@@ -288,7 +285,8 @@ function Thumbnail(props: { archive: Archive; node: number }) {
 const NO_ROWS: readonly Row[] = [];
 const BLOCK = 64;
 /** A thumbnail's square, in points, and a tile's box: the square, a gap and two lines of name. */
-const THUMB = 96;
-const TILE_WIDTH = 124;
-const TILE_HEIGHT = 156;
+const THUMBS = { small: 96, medium: 144, large: 208 } as const;
+const thumb = () => THUMBS[settings().thumbnails];
+const tileWidth = () => thumb() + 28;
+const tileHeight = () => thumb() + 60;
 const INSET = 10;

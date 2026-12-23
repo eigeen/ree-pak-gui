@@ -1,7 +1,7 @@
-import { signal } from "nsh";
+import { signal, untracked } from "nsh";
 import { Logs } from "ree-native";
 
-type Level = "error" | "warn" | "info" | "log";
+export type Level = "error" | "warn" | "info" | "log";
 type Entry = { id: number; time: string; level: Level; text: string };
 const limit = 1000;
 const buffer: Entry[] = [];
@@ -13,6 +13,14 @@ export function logs() {
   const start = Math.max(0, end - limit);
   return Array.from({ length: end - start }, (_, i) => buffer[(start + i) % limit]);
 }
+
+const unseen = signal({ errors: 0, warnings: 0 });
+/** The warnings and errors that came since the log was last open. */
+export const unread = () => unseen();
+export const markRead = () => {
+  const { errors, warnings } = untracked(unseen);
+  if (errors > 0 || warnings > 0) unseen.set({ errors: 0, warnings: 0 });
+};
 
 export function line(entry: Entry) {
   return `${entry.time} [${entry.level}] ${entry.text}`;
@@ -39,6 +47,8 @@ for (const level of ["error", "warn", "info", "log"] as const) {
       const entry = { id: count, time, level, text: args.map(describe).join(" ") };
       buffer[count++ % limit] = entry;
       revision.set(count);
+      if (level === "error") unseen.update((now) => ({ ...now, errors: now.errors + 1 }));
+      else if (level === "warn") unseen.update((now) => ({ ...now, warnings: now.warnings + 1 }));
       Logs.append(line(entry));
     } catch {
       // Logging failures must never trigger another log.

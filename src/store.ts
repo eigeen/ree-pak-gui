@@ -16,11 +16,11 @@ import {
   type QueryFilter,
   type QuerySource,
   type ReadyList,
+  type Row,
   type SortKey,
   type TextMatch,
 } from "ree-native";
 
-import { closeModelStage } from "./browser/ModelView";
 import { checkListUpdate, clearListState, getList, planList, takeListUpdate } from "./lists";
 
 export type Sort = { key: SortKey; descending: boolean };
@@ -66,12 +66,12 @@ const pendingFocus = signal<number | null>(null);
 const focusMemory = new Map<number, number>();
 /** The folders opened in place in each visited folder's listing, kept while the archive is open. */
 const expansions = signal(new Map<number, readonly number[]>());
-/** How each place was first shown: thumbnails when most of its own files are textures, rows otherwise. Decided once, by
+/** How each place was first shown: thumbnails when most of its own files are textures and models, rows otherwise. Decided once, by
  * the place's first listing, so a listing reloaded for the view it chose does not change it. */
 const autoViews = signal(new Map<string, ViewMode>());
 /** The view the user chose for a place, kept while the archive is open; it overrides the automatic one there only. */
 const chosenViews = signal(new Map<string, ViewMode>());
-/** The texture viewer over the browser: the listing's texture rows it steps through, and the one shown. */
+/** The viewer over the browser: the listing's textures and models it steps through, by row, and the one shown. */
 const viewer = signal<{ rows: readonly number[]; index: number } | null>(null);
 /** Set while a folder opens or closes in place: the next listing keeps the scroll, and the keyboard cursor follows the
  * selection only when asked (the arrow keys, or a selection that passed to the folder closed around it). */
@@ -107,7 +107,7 @@ export function setView(mode: ViewMode) {
   const key = choiceKey(place());
   if (currentView() !== mode) chosenViews.update((all) => new Map(all).set(key, mode));
 }
-/** Share of a place's own files that are textures from which it opens as thumbnails. */
+/** Share of a place's own files that are textures and models from which it opens as thumbnails. */
 const GRID_SHARE = 0.5;
 const NONE: readonly number[] = [];
 export const currentFilter = () => filter();
@@ -142,14 +142,18 @@ export async function openPaths(paths: string[]) {
   if (paths.length === 0) return;
   opening.set(true);
   openError.set(null);
+  const started = Date.now();
   try {
     const { choice, ready } = await planList(paths);
     const opened = await Archive.open(paths, ready);
     originalPaks = opened.paks;
     show(opened, opened.root);
+    console.info(`open: ${paths.join(", ")}: ${opened.paks.length} paks, ${opened.naming.totalFiles} files, ${Date.now() - started} ms`);
+    if (ready) logNaming(opened);
     if (choice && !ready) void useList(choice);
     else if (choice) void checkListUpdate(choice);
   } catch (error) {
+    console.error(`open: ${paths.join(", ")}`, error);
     openError.set(error instanceof Error ? error.message : String(error));
   } finally {
     opening.set(false);
@@ -176,7 +180,6 @@ function show(next: Archive, node: number, target: Place = { folder: node }) {
     expansions.set(new Map());
     autoViews.set(new Map());
     chosenViews.set(new Map());
-    closeModelStage();
     textFilter.set("");
     archive.set(next);
     place.set(target);
@@ -202,8 +205,12 @@ async function applyList(list: ReadyList) {
     if (session === originalPaks) await applyList(list);
     return;
   }
+  logNaming(next);
   show(next, next.resolve(path) ?? next.root);
 }
+
+const logNaming = ({ naming }: Archive) =>
+  console.info(`names: ${naming.choiceId}: ${naming.namedFiles} of ${naming.totalFiles} files named`);
 
 /** Gets `choice` (from the cache or the network) and names the open archive with it. */
 export const useList = (choice: ListChoice) => getList(choice, applyList);
@@ -246,7 +253,6 @@ export function changePak(index: number, action: "up" | "down" | "remove" | "res
 
 export function closeArchive() {
   originalPaks = [];
-  closeModelStage();
   clearListState();
   filtering = null;
   batch(() => {
@@ -309,6 +315,11 @@ export function goForward() {
   forwardStack.set(stack.slice(0, -1));
   moveTo(stack[stack.length - 1], null);
 }
+
+export const canGoUp = () => {
+  const folder = currentFolder();
+  return folder != null && archive()?.parent(folder) != null;
+};
 
 /** Goes to the folder holding this one and selects the folder we left. */
 export function goUp() {
@@ -452,7 +463,7 @@ function setListing(next: Listing | null) {
   if (next !== listing()) viewer.set(null);
   if (next) {
     const key = autoKey(place());
-    if (!autoViews().has(key)) autoViews.update((all) => new Map(all).set(key, next.textureShare >= GRID_SHARE ? "grid" : "list"));
+    if (!autoViews().has(key)) autoViews.update((all) => new Map(all).set(key, next.thumbnailShare >= GRID_SHARE ? "grid" : "list"));
   }
   listing.set(next);
   selectedCount.set(next?.selectedCount ?? 0);
@@ -599,9 +610,14 @@ export async function writeOutput(prepare: (dest: string) => Promise<OutputTask>
       return;
     }
     exportState.set({ phase: "running", job, status: null });
+    const started = Date.now();
     const summary = await job.run(skip, (status) => exportState.set({ phase: "running", job, status }));
     exportState.set({ phase: "done", summary });
+    const { files, skipped, failedCount, failures, cancelled } = summary;
+    console.info(`export: ${dest}: ${files} written, ${skipped} skipped, ${failedCount} failed${cancelled ? ", cancelled" : ""}, ${Date.now() - started} ms`);
+    for (const failure of failures) console.warn(`export: ${failure.path}: ${failure.error}`);
   } catch (error) {
+    console.error("export", error);
     exportState.set({ phase: "failed", error: error instanceof Error ? error.message : String(error) });
   }
 }
@@ -647,24 +663,34 @@ export function setExpanded(node: number, open: boolean, follow = false) {
   expansions.update((all) => new Map(all).set(folder, next));
 }
 
-/** The texture the viewer shows: its row and where it is among the listing's textures; `null` while it is closed. */
+/** What the viewer shows: its row and where it is among the listing's textures and models; `null` while it is closed. */
 export const viewerState = () => {
   const now = viewer();
   return now ? { row: now.rows[now.index], index: now.index, count: now.rows.length } : null;
 };
 
-/** Opens the viewer on row `row` when it is a texture, selecting it. */
-export function openViewer(row: number) {
+/** Opens the viewer on row `row` when it is a texture or a model, selecting it; returns whether it is. */
+export function openViewer(row: number): boolean {
   const current = listing();
-  if (current == null) return;
-  const rows = current.textureRows();
+  if (current == null || !hasThumbnail(current.rows(row, row + 1)[0])) return false;
+  const rows = current.viewableRows();
   const index = rows.indexOf(row);
-  if (index < 0) return;
+  if (index < 0) return false;
   selectRow(row);
   viewer.set({ rows, index });
+  return true;
 }
 
-/** Shows the texture `step` places away among the listing's, selecting it; stops at either end. */
+/** Opens the viewer on the selected row. */
+export function viewSelected() {
+  const row = listing()?.anchorRow;
+  if (row != null) openViewer(row);
+}
+
+/** Whether a row draws as a thumbnail and opens in the viewer: a texture or a model. */
+export const hasThumbnail = (row: Row | undefined) => row?.kind === "tex" || row?.kind === "mesh";
+
+/** Shows the texture or model `step` places away among the listing's, selecting it; stops at either end. */
 export function stepViewer(step: number) {
   const now = viewer();
   if (now == null) return;
@@ -677,7 +703,7 @@ export function stepViewer(step: number) {
   });
 }
 
-/** Closes the viewer; the listing takes the keyboard back at the texture it showed. */
+/** Closes the viewer; the listing takes the keyboard back at the row it showed. */
 export function closeViewer() {
   const now = viewer();
   if (now == null) return;

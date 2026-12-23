@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Check, Icon, Minus } from "@/lib/ui/icons";
 import { currentExport, resolveConflicts, type OutputTask } from "../store";
 import { formatCount, formatSize, formatTime } from "./format";
+import { DIALOG, dialogShadow, VEIL } from "../ui/chrome";
 
 export function ConflictDialog() {
   const asking = () => {
@@ -28,8 +29,9 @@ export function ConflictDialog() {
       animation="fade"
       accessibilityLabel={t("conflicts.label")}
       onOpenChange={({ open }) => !open && resolveConflicts(null)}
-      backdropClass="bg-black/30"
-      class="m-auto max-h-[90%] w-[720px] max-w-[90%] overflow-hidden rounded-[12px] border border-border bg-popover shadow-lg"
+      backdropClass={VEIL}
+      class={`max-h-[90%] w-[720px] ${DIALOG}`}
+      style={dialogShadow()}
     >
       <If when={shown()}>{(now) => <Conflicts job={now().job} count={now().count} />}</If>
     </Dialog>
@@ -56,19 +58,19 @@ function Conflicts(props: { job: OutputTask; count: number }) {
   return (
     <>
       <View class="px-5 pt-4 pb-3">
-        <Text class="text-[15px] font-bold text-foreground">{t("conflicts.title", { count: formatCount(props.count) })}</Text>
+        <Text class="text-[15px] font-semibold text-foreground">{t("conflicts.title", { count: formatCount(props.count) })}</Text>
       </View>
-      <View class="h-7 flex-row items-center border-y border-border px-5">
+      <View class="h-8 flex-row items-center px-5">
         <Box
           label={t("conflicts.all")}
           checked={kept().size === 0}
           indeterminate={kept().size > 0 && kept().size < props.count}
           onChange={(replace) => kept.set(replace ? new Set() : new Set(all()))}
         />
-        <Text class="flex-1 ps-2.5 text-xs text-muted-foreground">{t("conflicts.file")}</Text>
-        <Text class={`${SIZE} text-xs text-muted-foreground`}>{t("conflicts.existing")}</Text>
-        <Text class={`${TIME} text-xs text-muted-foreground`}>{t("conflicts.modified")}</Text>
-        <Text class={`${SIZE} text-xs text-muted-foreground`}>{t("conflicts.incoming")}</Text>
+        <Text class="flex-1 ps-2.5 text-xs text-subtle">{t("conflicts.file")}</Text>
+        <Text class={`${SIZE} text-xs text-subtle`}>{t("conflicts.existing")}</Text>
+        <Text class={`${TIME} text-xs text-subtle`}>{t("conflicts.modified")}</Text>
+        <Text class={`${SIZE} text-xs text-subtle`}>{t("conflicts.incoming")}</Text>
       </View>
       {/* As tall as its rows, up to a dozen; more scroll. */}
       <List
@@ -82,8 +84,8 @@ function Conflicts(props: { job: OutputTask; count: number }) {
           <View class="flex-row items-center px-5" style={{ height: ROW_HEIGHT }}>
             <Box label={row().path} checked={!kept().has(index())} onChange={(replace) => toggle(index(), replace)} />
             <Text class="flex-1 ps-2.5 text-xs text-foreground line-clamp-1">{row().path}</Text>
-            <Text class={`${SIZE} text-xs text-muted-foreground`}>{formatSize(row().existingSize)}</Text>
-            <Text class={`${TIME} text-xs text-muted-foreground`}>
+            <Text class={`${SIZE} text-xs text-subtle`}>{formatSize(row().existingSize)}</Text>
+            <Text class={`${TIME} text-xs text-subtle`}>
               {row().existingModified != null ? formatTime(row().existingModified!) : ""}
             </Text>
             <Text class={`${SIZE} text-xs text-foreground`}>{formatSize(row().size)}</Text>
@@ -111,7 +113,7 @@ function Box(props: { label: string; checked: boolean; indeterminate?: boolean; 
       indeterminate={props.indeterminate}
       hitSlop={4}
       onChange={({ checked }) => props.onChange(checked)}
-      indicatorClass="h-4 w-4 items-center justify-center rounded-[4px] border border-input bg-background checked:border-primary checked:bg-primary indeterminate:border-primary indeterminate:bg-primary"
+      indicatorClass="h-4 w-4 items-center justify-center rounded border border-input checked:border-primary checked:bg-primary indeterminate:border-primary indeterminate:bg-primary"
       indicator={
         <If when={marked()}>
           <Icon icon={props.indeterminate ? Minus : Check} size={12} weight={2.5} tint={token("primary-foreground") as string} />

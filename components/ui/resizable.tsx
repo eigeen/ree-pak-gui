@@ -10,7 +10,7 @@ import {
   type ResizablePanelProps as BasePanelProps,
 } from "nsh/base";
 
-import { colors, feedback, stroke } from "../../lib/ui/theme";
+import { colors, stroke } from "../../lib/ui/theme";
 import { joinClass, lookClasses } from "../../lib/ui/look";
 import { motionClass } from "../../lib/ui/motion";
 
@@ -59,12 +59,11 @@ export function ResizablePanel(props: ResizablePanelProps) {
 // Shared resizable primitives. `dock-area` reads `handleThumb` and `dividerLine`.
 
 /**
- * The thumb of a resize handle (`handleThumbClass`), as gpui-component
- * draws it: none at rest, so the hairlines stay quiet; a quiet pill grows
- * in under the pointer, and a long solid one while pressed or dragged.
+ * The thumb of a resize handle (`handleThumbClass`): none at rest, so the hairlines stay quiet; the
+ * whole line lights in the accent, faintly under the pointer and fully while pressed or dragged.
  */
 export const handleThumb = (): string =>
-  `h-11 w-[3px] rounded-full bg-muted-foreground opacity-0 scale-y-0 ${motionClass("all")} group-hover:opacity-[${feedback.passive.restOpacity}] group-hover:scale-y-[0.45] group-active:opacity-[${feedback.passive.pressedOpacity}] group-active:scale-y-[1]`;
+  `h-full w-0.5 bg-primary opacity-0 ${motionClass("opacity", "fast")} group-hover:opacity-50 group-active:opacity-100`;
 
 /**
  * A divider between panes, `Separator`'s line: `stroke.hairline` on the `thickness` axis in the

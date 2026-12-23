@@ -305,10 +305,16 @@ impl Archive {
         Ok(Texture::new(texture, channels.unwrap_or_default()))
     }
 
-    /// Decodes texture `node` from its own mips at the largest within `maxSize` pixels a side, for a thumbnail.
+    /// A thumbnail of texture or model `node` within `maxSize` pixels a side: the texture from its own mips, the model
+    /// drawn as the preview first shows it.
     pub async fn thumbnail(this: Instance<Self>, node: u32, max_size: u32) -> Result<Texture, String> {
         let archive = this.with(|archive| Arc::clone(&archive.inner));
-        let texture = blocking(move || archive.thumbnail(node, max_size).map_err(|error| error.to_string()))
+        let texture = blocking(move || {
+            if archive.is_model(node) {
+                return model::thumbnail(&archive, node, max_size);
+            }
+            archive.thumbnail(node, max_size).map_err(|error| error.to_string())
+        })
             .await
             .map_err(|error| error.to_string())??;
         Ok(Texture::new(texture, Channels::Auto))
@@ -329,6 +335,13 @@ pub struct Listing {
     box_base: browser::Selection,
     kind_counts: Vec<KindCount>,
     pak_counts: Vec<PakCount>,
+}
+
+impl Listing {
+    /// Whether `node` has a thumbnail and opens in the viewer: a texture or a model.
+    fn is_viewable(&self, node: u32) -> bool {
+        self.archive.is_texture(node) || self.archive.is_model(node)
+    }
 }
 
 #[class]
@@ -493,23 +506,23 @@ impl Listing {
         self.selection.iter().map(|index| self.archive.path(self.nodes[index])).collect()
     }
 
-    /// The share of the place's own files (not those of folders opened in it) that are textures, 0 with no files.
+    /// The share of the place's own files (not those of folders opened in it) that have thumbnails, 0 with no files.
     #[getter]
-    pub fn texture_share(&self) -> f64 {
-        let (mut files, mut textures) = (0u32, 0u32);
+    pub fn thumbnail_share(&self) -> f64 {
+        let (mut files, mut shown) = (0u32, 0u32);
         for (index, &node) in self.nodes.iter().enumerate() {
             if self.depths.get(index).is_some_and(|&depth| depth > 0) || self.archive.is_dir(node) {
                 continue;
             }
             files += 1;
-            textures += u32::from(self.archive.is_texture(node));
+            shown += u32::from(self.is_viewable(node));
         }
-        if files == 0 { 0.0 } else { f64::from(textures) / f64::from(files) }
+        if files == 0 { 0.0 } else { f64::from(shown) / f64::from(files) }
     }
 
-    /// The rows that are textures, in order: what a viewer steps through.
-    pub fn texture_rows(&self) -> Vec<u32> {
-        (0..self.nodes.len() as u32).filter(|&index| self.archive.is_texture(self.nodes[index as usize])).collect()
+    /// The rows that are textures or models, in order: what the viewer steps through.
+    pub fn viewable_rows(&self) -> Vec<u32> {
+        (0..self.nodes.len() as u32).filter(|&index| self.is_viewable(self.nodes[index as usize])).collect()
     }
 
     /// Whether the selection holds a texture or a folder, which may: what an export as PNG writes.

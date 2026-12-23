@@ -40,6 +40,8 @@ export const EASINGS: Record<keyof typeof EASING_BEZIERS, EasingCurve> = {
   "ease-out": Easing.bezier(0, 0, 0.58, 1),
   "ease-in": Easing.bezier(0.42, 0, 1, 1),
   "ease-in-out": Easing.bezier(0.42, 0, 0.58, 1),
+  linear: Easing.bezier(0, 0, 1, 1),
+  "out-quint": Easing.bezier(0.22, 1, 0.36, 1),
 };
 
 /** A timing as a CSS transition of `properties`. */

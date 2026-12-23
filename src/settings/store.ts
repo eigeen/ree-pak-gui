@@ -6,13 +6,19 @@ export type Appearance = "system" | "light" | "dark";
 /** `system` follows the user's language; the others are the app's `locales/`. */
 export type Language = "system" | "zh" | "en";
 
+export type ThumbnailSize = "small" | "medium" | "large";
+
 export interface Settings {
   appearance: Appearance;
   language: Language;
+  /** The widths of the panes beside the listing, in points. */
+  sidebarWidth: number;
+  inspectorWidth: number;
+  thumbnails: ThumbnailSize;
 }
 
 const KEY = "settings";
-const DEFAULTS: Settings = { appearance: "system", language: "system" };
+const DEFAULTS: Settings = { appearance: "system", language: "system", sidebarWidth: 248, inspectorWidth: 400, thumbnails: "medium" };
 
 const current = signal<Settings>(DEFAULTS);
 export const settings = () => current();
@@ -27,6 +33,18 @@ export async function loadSettings() {
 export function updateSettings(patch: Partial<Settings>) {
   current.set({ ...current(), ...patch });
   apply(current());
+  save();
+}
+
+/** A pane dragged to a new width: saved once the drag rests, not at every step of it. */
+export function resizePane(patch: Partial<Pick<Settings, "sidebarWidth" | "inspectorWidth">>) {
+  current.set({ ...current(), ...patch });
+  clearTimeout(resting);
+  resting = setTimeout(save, 300);
+}
+let resting: ReturnType<typeof setTimeout> | undefined;
+
+function save() {
   Storage.setItem(KEY, JSON.stringify(current())).catch((error) => console.error("settings: not saved", error));
 }
 

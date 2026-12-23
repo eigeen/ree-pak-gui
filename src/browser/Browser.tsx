@@ -1,6 +1,6 @@
-// The browser of an open archive, in three panes: the sidebar's folders or paks, the listing with its search and
-// filters, and the inspector of what is selected.
-import { effect, keymap, signal, Text, token, untracked, View } from "nsh";
+// The browser of an open archive. The top bar says where the listing is and searches; the sidebar on the frame holds
+// the places; on the paper are the listing with its filters, what is selected, and how much there is.
+import { appInfo, effect, keymap, signal, Text, token, untracked, View } from "nsh";
 import { t } from "nsh/i18n";
 
 import { Button } from "@/components/ui/button";
@@ -8,17 +8,20 @@ import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@/compo
 import { openPack } from "../pack/PackDialog";
 import { ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { Button as BaseButton, Input, Toggle } from "nsh/base";
-import { ChevronDown, ChevronLeft, ChevronRight, Ellipsis, Folder, Icon, Search, type IconSource } from "@/lib/ui/icons";
-import { focusRingClass } from "@/lib/ui/feedback";
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Ellipsis, Folder, Icon, Search, type IconSource } from "@/lib/ui/icons";
 import { fieldText, fieldTextClass } from "@/lib/ui/field-look";
 import { colors } from "@/lib/ui/theme";
+import { LogButton } from "../logs/LogPanel";
 import { openSettings } from "../settings/SettingsWindow";
-import { CaseSensitive, Download, LayoutGrid, List, Regex, Sliders } from "../ui/glyphs";
-import { fades, sinks } from "../ui/press";
-import { Capsule, CapsuleButton, CapsuleDivider } from "../ui/toolbar";
+import { resizePane, settings, updateSettings, type ThumbnailSize } from "../settings/store";
+import { CaseSensitive, Download, LayoutGrid, List, Package, Regex, Sliders } from "../ui/glyphs";
+import { Controls, Paper, TopBar } from "../ui/chrome";
+import { Segmented } from "../ui/segmented";
+import { iconButton, ToolbarButton } from "../ui/toolbar";
 import {
   canGoBack,
   canGoForward,
+  canGoUp,
   closeArchive,
   currentArchive,
   currentFolder,
@@ -52,16 +55,14 @@ import { FileTable } from "./FileTable";
 import { FilterMenus } from "./FilterMenus";
 import { Inspector } from "./Inspector";
 import { loadListings } from "./listing";
-import { PakList } from "./PakList";
+import { Places } from "./Places";
 import { ThumbnailGrid } from "./ThumbnailGrid";
 import { Viewer } from "./Viewer";
-import { ModelStage, modelStage } from "./ModelView";
 import { archiveTitle, formatCount, isSingular } from "./format";
 
 /** Where the listing is, always in view: every folder from the archive down, each a press away (the middle ones
- * fold into a menu when the trail is long); a pak's files or a search name themselves. Then how many items the
- * listing holds or are selected. */
-function Trail(props: { count: number }) {
+ * fold into a menu when the trail is long); a pak's files or a search name themselves. */
+function Trail() {
   const archive = () => currentArchive()!;
   const name = (node: number) => (node === archive().root ? archiveTitle(archive()) : (archive().row(node)?.name ?? ""));
   /** The folders from the archive down to the one on screen. */
@@ -90,18 +91,17 @@ function Trail(props: { count: number }) {
     if ("pak" in place) return archive().pakSummaries()[place.pak]?.name ?? "";
     return t("search.title");
   };
-  const inTrail = () => "pak" in currentPlace() || folders().length > 1;
   const separator = () => <Icon icon={ChevronRight} size={12} tint={colors.mutedForeground} />;
   const step = (node: number) => (
     <>
-      <BaseButton accessibilityLabel={name(node)} onPress={() => navigate(node)} class={`shrink rounded-md px-1.5 py-0.5 hover:bg-hover active:bg-pressed ${fades()}`}>
+      <BaseButton accessibilityLabel={name(node)} onPress={() => navigate(node)} class="h-7 shrink justify-center rounded-lg px-1.5 hover:bg-hover active:bg-pressed">
         <Text class="text-[13px] text-muted-foreground line-clamp-1">{name(node)}</Text>
       </BaseButton>
       {separator()}
     </>
   );
   return (
-    <View role="navigation" accessibilityLabel={t("browser.trail")} class="min-w-24 flex-1 flex-row items-center gap-0.5">
+    <View role="navigation" accessibilityLabel={t("browser.trail")} class="shrink flex-row items-center">
       <If when={"pak" in currentPlace()}>
         <Text class="px-1.5 text-[13px] text-muted-foreground">{t("sidebar.paks")}</Text>
         {separator()}
@@ -110,7 +110,7 @@ function Trail(props: { count: number }) {
       <If when={folded().length > 0}>
         <Menu>
           <MenuTrigger>
-            <BaseButton accessibilityLabel={t("browser.ancestors")} class={`rounded-md px-1.5 py-0.5 hover:bg-hover active:bg-pressed ${fades()}`}>
+            <BaseButton accessibilityLabel={t("browser.ancestors")} class="h-7 justify-center rounded-lg px-1.5 hover:bg-hover active:bg-pressed">
               <Icon icon={Ellipsis} size={14} tint={colors.mutedForeground} />
             </BaseButton>
           </MenuTrigger>
@@ -127,21 +127,7 @@ function Trail(props: { count: number }) {
         {separator()}
       </If>
       <Each of={tail()}>{(node) => step(node())}</Each>
-      {/* At the end of a trail the place reads at the trail's size, its weight and ink set it apart, so the
-          steps share one baseline; alone it is the title. */}
-      <Text
-        class={`shrink px-1.5 text-foreground line-clamp-1 ${inTrail() ? "text-[13px] font-semibold" : "text-[15px] font-bold"}`}
-      >
-        {current()}
-      </Text>
-      <View class="flex-1" />
-      <Text class="text-[13px] text-muted-foreground">
-        {selectionSize() > 0
-          ? t("browser.selected", { count: formatCount(selectionSize()) })
-          : isSingular(props.count)
-            ? t("browser.items.one")
-            : t("browser.items.other", { count: formatCount(props.count) })}
-      </Text>
+      <Text class="shrink px-1.5 text-[13px] font-semibold text-foreground line-clamp-1">{current()}</Text>
     </View>
   );
 }
@@ -161,7 +147,7 @@ function SearchField() {
   });
   const options = currentSearchOptions;
   return (
-    <View class={`h-8 flex-1 flex-row items-center rounded-full bg-field ps-3 pe-1 ${focusRingClass("focus-within")}`}>
+    <View class="h-8 flex-1 flex-row items-center rounded-lg border border-transparent bg-field ps-2.5 pe-1 focus-within:border-primary focus-within:bg-background">
       <Icon icon={Search} size={14} tint={colors.mutedForeground} />
       <Input
         class={`h-8 flex-1 px-2 ${fieldTextClass()}`}
@@ -204,47 +190,93 @@ function OptionToggle(props: { icon: IconSource; label: string; pressed: boolean
       tooltip={props.label}
       pressed={props.pressed}
       onChange={({ pressed }) => props.onChange(pressed)}
-      class={`group h-6 w-7 items-center justify-center rounded-full hover:bg-hover active:bg-pressed aria-pressed:bg-selection ${sinks()}`}
+      class="h-6 w-6 items-center justify-center rounded hover:bg-hover active:bg-pressed aria-pressed:bg-selected"
     >
-      <Icon icon={props.icon} size={15} tint={(props.pressed ? token("selection-foreground") : colors.mutedForeground) as string} />
+      <Icon icon={props.icon} size={15} tint={(props.pressed ? token("accent-text") : colors.mutedForeground) as string} />
     </Toggle>
   );
 }
 
 /** Rows or thumbnails for the place on screen. */
 function ViewSwitch() {
-  const choice = (mode: ViewMode, icon: IconSource, label: string) => (
-    <Toggle
-      accessibilityLabel={label}
-      tooltip={label}
-      pressed={currentView() === mode}
-      onChange={() => setView(mode)}
-      class={`h-6 w-7.5 items-center justify-center rounded-full hover:bg-hover active:bg-pressed aria-pressed:bg-raised aria-pressed:shadow-sm ${sinks()}`}
-    >
-      <Icon icon={icon} size={15} tint={colors.foreground} />
-    </Toggle>
-  );
   return (
-    <Capsule label={t("browser.view")}>
-      {choice("list", List, t("browser.viewList"))}
-      {choice("grid", LayoutGrid, t("browser.viewGrid"))}
-    </Capsule>
+    <Segmented<ViewMode>
+      label={t("browser.view")}
+      value={currentView()}
+      options={[
+        { value: "list", label: t("browser.viewList"), icon: List },
+        { value: "grid", label: t("browser.viewGrid"), icon: LayoutGrid },
+      ]}
+      onChange={setView}
+    />
   );
 }
 
-function Toolbar(props: { count: number }) {
+/** Where the listing is and the search, over the whole width; the search stays the paper's end while the trail gives
+ * way. */
+function Bar(props: { sidebar: number }) {
   return (
-    <View class="h-13 flex-row items-center gap-3 px-3">
-      <Capsule label={t("browser.navigation")}>
-        <CapsuleButton icon={ChevronLeft} label={t("browser.back")} disabled={!canGoBack()} onPress={goBack} />
-        <CapsuleDivider />
-        <CapsuleButton icon={ChevronRight} label={t("browser.forward")} disabled={!canGoForward()} onPress={goForward} />
-      </Capsule>
-      <Trail count={props.count} />
+    <TopBar>
+      <View class="flex-row items-center gap-2.5 px-5" style={{ width: props.sidebar }}>
+        <Icon icon={Package} size={16} tint={token("accent-text") as string} />
+        <Text class="flex-1 text-[14px] font-semibold text-foreground line-clamp-1">{appInfo().name}</Text>
+      </View>
+      <Controls>
+        <ToolbarButton icon={ChevronLeft} label={t("browser.back")} disabled={!canGoBack()} onPress={goBack} />
+        <ToolbarButton icon={ChevronRight} label={t("browser.forward")} disabled={!canGoForward()} onPress={goForward} />
+        <ToolbarButton icon={ChevronUp} label={t("browser.up")} disabled={!canGoUp()} onPress={goUp} />
+      </Controls>
+      <Controls class="ms-1 min-w-24 shrink">
+        <Trail />
+      </Controls>
+      <View class="min-w-6 flex-1" />
+      <Controls class="w-[340px] pe-2">
+        <SearchField />
+      </Controls>
+      <Controls>
+        <ToolbarButton icon={Sliders} label={t("settings.title")} onPress={openSettings} />
+        <Menu>
+          <MenuTrigger>
+            <BaseButton accessibilityLabel={t("browser.more")} tooltip={t("browser.more")} class={iconButton()}>
+              <Icon icon={Ellipsis} size={16} tint={colors.mutedForeground} />
+            </BaseButton>
+          </MenuTrigger>
+          <MenuContent align="end" minWidth={200}>
+            <MenuItem onSelect={() => void openFolder()}>{t("welcome.openFolder")}</MenuItem>
+            <MenuItem onSelect={() => void openPakFiles()}>{t("welcome.openPaks")}</MenuItem>
+            <MenuItem onSelect={openPack}>{t("pack.open")}</MenuItem>
+            <MenuSeparator />
+            <MenuItem onSelect={closeArchive}>{t("browser.close")}</MenuItem>
+          </MenuContent>
+        </Menu>
+      </Controls>
+    </TopBar>
+  );
+}
+
+/** What the listing leaves out, how it shows, and what to do with the selection. */
+function Toolbar() {
+  return (
+    <View class="h-12 flex-row items-center gap-1 pe-3 ps-2">
+      <FilterMenus />
+      <View class="flex-1" />
+      <If when={currentView() === "grid"}>
+        <Segmented<ThumbnailSize>
+          class="me-1"
+          label={t("browser.thumbnailSize")}
+          value={settings().thumbnails}
+          options={[
+            { value: "small", label: t("browser.small") },
+            { value: "medium", label: t("browser.medium") },
+            { value: "large", label: t("browser.large") },
+          ]}
+          onChange={(thumbnails) => updateSettings({ thumbnails })}
+        />
+      </If>
       <ViewSwitch />
       {/* Exports the selection as picked; the other way waits behind the chevron. The gap between the halves is the
-          toolbar showing through. */}
-      <View class="flex-row gap-px">
+          paper showing through. */}
+      <View class="ms-2 flex-row gap-px">
         <Button
           icon={Download}
           class="rounded-e-none"
@@ -268,65 +300,42 @@ function Toolbar(props: { count: number }) {
           </MenuContent>
         </Menu>
       </View>
-      <BaseButton
-        accessibilityLabel={t("settings.title")}
-        tooltip={t("settings.title")}
-        onPress={openSettings}
-        class={`h-8 w-8 items-center justify-center rounded-md hover:bg-hover active:bg-pressed ${sinks()}`}
-      >
-        <Icon icon={Sliders} size={16} tint={colors.foreground} />
-      </BaseButton>
-      <Menu>
-        <MenuTrigger>
-          <BaseButton accessibilityLabel={t("browser.more")} tooltip={t("browser.more")} class={`h-8 w-8 items-center justify-center rounded-md hover:bg-hover active:bg-pressed ${sinks()}`}>
-            <Icon icon={Ellipsis} size={16} tint={colors.foreground} />
-          </BaseButton>
-        </MenuTrigger>
-        <MenuContent minWidth={200}>
-          <MenuItem onSelect={() => void openFolder()}>{t("welcome.openFolder")}</MenuItem>
-          <MenuItem onSelect={() => void openPakFiles()}>{t("welcome.openPaks")}</MenuItem>
-          <MenuItem onSelect={openPack}>{t("pack.open")}</MenuItem>
-          <MenuSeparator />
-          <MenuItem onSelect={closeArchive}>{t("browser.close")}</MenuItem>
-        </MenuContent>
-      </Menu>
     </View>
   );
 }
 
-/** The archive, then where to look in it: all of its files (as folders), or the files one pak provides. */
-function Sidebar() {
-  const archive = () => currentArchive()!;
-  const browsing = () => currentFolder() != null;
+/** At the foot of the listing: how many items it holds, and how many of them are selected; the log is at its end. */
+function StatusBar() {
+  /** The place's own items, not those of the folders opened in it. */
+  const count = () => currentListing()?.itemCount ?? 0;
   return (
-    <View class="flex-1 gap-2.5 bg-sidebar pt-2.5">
-      <View class="px-2.5">
+    <View class="h-7 flex-row items-center gap-4 ps-4 pe-2">
+      <Text class="text-xs text-subtle">
+        {isSingular(count()) ? t("browser.items.one") : t("browser.items.other", { count: formatCount(count()) })}
+      </Text>
+      <If when={selectionSize() > 0}>
+        <Text class="text-xs text-subtle">{t("browser.selected", { count: formatCount(selectionSize()) })}</Text>
+      </If>
+      <View class="flex-1" />
+      <LogButton />
+    </View>
+  );
+}
+
+/** The archive, then where to look in it. */
+function Sidebar() {
+  return (
+    <View class="flex-1 gap-1">
+      <View class="px-2">
         <ArchiveCard />
       </View>
-      <View class="px-2.5">
-        <BaseButton
-          accessibilityLabel={t("sidebar.all")}
-          onPress={() => navigate(archive().root)}
-          class={`h-[30px] flex-row items-center gap-2 rounded-md px-2 hover:bg-hover active:bg-pressed ${fades()} ${browsing() ? "bg-sidebar-selected" : ""}`}
-        >
-          <Icon icon={Folder} size={16} weight={1.5} tint={(browsing() ? token("primary") : token("muted-foreground")) as string} />
-          <Text class="flex-1 text-[13px] font-medium text-foreground line-clamp-1">{t("sidebar.all")}</Text>
-          <Text class="text-xs text-muted-foreground">{formatCount(archive().row(archive().root)?.fileCount ?? 0)}</Text>
-        </BaseButton>
-      </View>
-      <Text class="px-[18px] pt-1 text-xs font-medium text-muted-foreground">{t("sidebar.paks")}</Text>
-      <PakList />
+      <Places />
     </View>
   );
 }
-
-/** Pane widths the user dragged to, kept while the app runs. */
-const paneSizes = signal<number[]>([240, 0, 300]);
 
 export function Browser() {
   loadListings();
-  /** How many items the place holds: a folder's own, not those of the folders opened in it. */
-  const count = () => currentListing()?.itemCount ?? 0;
   keymap.bind(
     {
       "alt+left": goBack,
@@ -343,33 +352,41 @@ export function Browser() {
   );
 
   return (
-    <View class="flex-1 bg-background">
+    <View class="flex-1">
+      <Bar sidebar={settings().sidebarWidth} />
       <ResizablePanelGroup
         class="flex-1"
+        handleClass="bg-transparent"
         handleAccessibilityLabel={t("browser.resize")}
-        onResize={({ sizes }) => paneSizes.set(sizes)}
+        onResize={({ sizes }) => resizePane({ sidebarWidth: sizes[0] })}
       >
-        <ResizablePanel size={paneSizes()[0]} minSize={180} maxSize={420} fixed>
+        <ResizablePanel size={settings().sidebarWidth} minSize={180} maxSize={420} fixed>
           <Sidebar />
         </ResizablePanel>
-        <ResizablePanel minSize={360}>
-          <Toolbar count={count()} />
-          <View class="flex-row items-center gap-2 px-3 pb-2">
-            <SearchField />
-            <FilterMenus />
-          </View>
-          <If when={currentView() === "grid"} else={<FileTable />}>
-            <ThumbnailGrid />
-          </If>
-        </ResizablePanel>
-        <ResizablePanel size={paneSizes()[2]} minSize={220} maxSize={560} fixed>
-          <Inspector />
+        <ResizablePanel minSize={600}>
+          <Paper class="mb-1.5 me-1.5">
+            <ResizablePanelGroup
+              class="flex-1"
+              handleAccessibilityLabel={t("browser.resize")}
+              onResize={({ sizes }) => resizePane({ inspectorWidth: sizes[1] })}
+            >
+              <ResizablePanel minSize={360}>
+                <Toolbar />
+                <If when={currentView() === "grid"} else={<FileTable />}>
+                  <ThumbnailGrid />
+                </If>
+                <StatusBar />
+              </ResizablePanel>
+              <ResizablePanel size={settings().inspectorWidth} minSize={260} maxSize={960} fixed>
+                <Inspector />
+              </ResizablePanel>
+            </ResizablePanelGroup>
+          </Paper>
         </ResizablePanel>
       </ResizablePanelGroup>
       <If when={viewerState()}>
         <Viewer />
       </If>
-      <If when={modelStage()}>{(session) => <ModelStage session={session()} />}</If>
     </View>
   );
 }

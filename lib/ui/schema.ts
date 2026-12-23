@@ -483,7 +483,10 @@ export type EasingName =
   // Core Animation's standard curves (`kCAMediaTimingFunctionEaseOut` and its kin).
   | "ease-out"
   | "ease-in"
-  | "ease-in-out";
+  | "ease-in-out"
+  | "linear"
+  // Almost there at once, settling softly.
+  | "out-quint";
 
 export interface TimingSpec {
   readonly duration: number;
@@ -1184,6 +1187,8 @@ export const EASING_BEZIERS: Record<EasingName, readonly [number, number, number
   "ease-out": [0, 0, 0.58, 1],
   "ease-in": [0.42, 0, 1, 1],
   "ease-in-out": [0.42, 0, 0.58, 1],
+  linear: [0, 0, 1, 1],
+  "out-quint": [0.22, 1, 0.36, 1],
 };
 
 /** Merge a paradigm's sparse L2 fields onto a base spec. Identity and `meta` stay put. */

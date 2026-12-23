@@ -12,10 +12,8 @@ dunce = "1"
 nsh-core = { git = "https://github.com/longbridge/nsh", rev = "797cd0d7357ad9918272e27c3ed4444a9c38f3c9" }
 nsh-gpu = { git = "https://github.com/longbridge/nsh", rev = "797cd0d7357ad9918272e27c3ed4444a9c38f3c9" }
 bytemuck = "1"
+pollster = "0.4"
 serde_json = "1"
 url = "2.5"
 ree-pak-browser = { path = "../../crates/ree-pak-browser" }
 tokio = { version = "1", features = ["rt-multi-thread"] }
-
-[dev-dependencies]
-pollster = "0.4"

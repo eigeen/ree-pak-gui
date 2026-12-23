@@ -1,4 +1,4 @@
-// Thumbnails of textures, decoded a few at a time for the tiles in view and kept for a while: a tile scrolled out of
+// Thumbnails of textures and models, made a few at a time for the tiles in view and kept for a while: a tile scrolled out of
 // view before its turn is never decoded, and one scrolled back shows at once.
 import type { Archive, Texture } from "ree-native";
 

@@ -1,4 +1,5 @@
-import type { Archive } from "ree-native";
+import { t } from "nsh/i18n";
+import type { Archive, FileDetails } from "ree-native";
 
 const units = ["B", "KB", "MB", "GB", "TB"];
 
@@ -34,4 +35,10 @@ export function isSingular(count: number): boolean {
 export function archiveTitle(archive: Archive): string {
   const parts = (archive.paks[0] ?? "").split(/[\\/]/);
   return parts.at(-2) ?? parts.at(-1) ?? "";
+}
+
+/** Why a file's content cannot be read, `null` when it can: an encrypted entry, or a compression unknown to the app. */
+export function unreadableReason(details: FileDetails): string | null {
+  if (details.encryption !== "none") return t("preview.encrypted");
+  return details.compression === "unknown" ? t("preview.unsupported") : null;
 }

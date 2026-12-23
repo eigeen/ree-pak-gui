@@ -88,8 +88,8 @@ export function FindBar(props: {
   };
   return (
     <View
-      class="absolute bottom-3 start-3 h-8 w-72 flex-row items-center gap-1.5"
-      style={[popupSurface({ filter: true }), { borderRadius: 16, padding: 0, paddingStart: 12, paddingEnd: 4 }]}
+      class="absolute bottom-3 start-3 h-9 w-80 flex-row items-center gap-1.5"
+      style={[popupSurface({ filter: true }), { padding: 0, paddingStart: 12, paddingEnd: 6 }]}
     >
       <Icon icon={Search} size={14} tint={token("muted-foreground") as string} />
       <Input
@@ -108,7 +108,7 @@ export function FindBar(props: {
       <BaseButton
         accessibilityLabel={t("find.close")}
         onPress={props.onClose}
-        class="h-6 w-6 items-center justify-center rounded-full hover:bg-hover active:bg-pressed"
+        class="h-6 w-6 items-center justify-center rounded hover:bg-hover active:bg-pressed"
       >
         <Icon icon={X} size={12} tint={token("muted-foreground") as string} />
       </BaseButton>

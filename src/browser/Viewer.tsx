@@ -1,16 +1,19 @@
-// The texture viewer over the browser: one texture at a time, zoomed with the wheel around the pointer and dragged to
-// pan, stepping through the listing's textures with the arrows. It decodes a larger mip as it zooms in.
+// The viewer over the browser: one texture or model at a time, stepping through the listing's with the arrows. A texture
+// is zoomed with the wheel around the pointer and dragged to pan, a larger mip decoded as it zooms in; a model is
+// turned as in the inspector.
 import { cleanup, effect, keymap, reduceMotion, resource, signal, Text, untracked, View, type ViewRef } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import { windowState } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import { TextureImage, type Channels } from "ree-native";
 
-import { ChevronLeft, ChevronRight, Icon, X } from "@/lib/ui/icons";
+import { ChevronLeft, ChevronRight, Icon } from "@/lib/ui/icons";
 import { colors } from "@/lib/ui/theme";
-import { fades } from "../ui/press";
+import { Controls, TopBar } from "../ui/chrome";
+import { ToolbarButton } from "../ui/toolbar";
 import { Segmented } from "../ui/segmented";
 import { closeViewer, currentArchive, currentListing, stepViewer, viewerState } from "../store";
+import { ModelStage } from "./ModelView";
 
 /** The channels a texture shows as, as `Texture.channels` names them. */
 type Shown = Exclude<Channels, "auto">;
@@ -34,12 +37,47 @@ function wheelNotches(mode: "points" | "lines", dy: number): number {
 
 export function Viewer() {
   let host: ViewRef | undefined;
-  const scaleFactor = windowState()?.scaleFactor ?? 1;
   const state = () => viewerState()!;
   const row = () => {
     const now = viewerState();
     return now ? currentListing()?.rows(now.row, now.row + 1)[0] : undefined;
   };
+  effect(() => {
+    host?.focus();
+    return keymap.bind(
+      { escape: closeViewer, space: closeViewer, left: () => stepViewer(-1), right: () => stepViewer(1) },
+      { when: "notEditing" },
+    );
+  });
+  return (
+    <View
+      ref={(ref) => {
+        host = ref;
+      }}
+      focusable
+      accessibilityLabel={t("viewer.label")}
+      class="absolute inset-0 bg-background"
+    >
+      <TopBar>
+        <Controls class="ps-2">
+          <ToolbarButton icon={ChevronLeft} label={t("viewer.close")} onPress={closeViewer} />
+        </Controls>
+        <Text class="shrink ps-1.5 text-[14px] font-semibold text-foreground line-clamp-1">{row()?.name ?? ""}</Text>
+        <Text class="flex-1 ps-3 text-xs text-subtle">{`${state().index + 1} / ${state().count}`}</Text>
+      </TopBar>
+      <View class="flex-1">
+        <If when={row()?.kind === "mesh"} else={<TextureStage node={row()?.node ?? null} />}>
+          <ModelStage node={row()!.node} />
+        </If>
+        <StepButton side="start" disabled={state().index === 0} onPress={() => stepViewer(-1)} />
+        <StepButton side="end" disabled={state().index === state().count - 1} onPress={() => stepViewer(1)} />
+      </View>
+    </View>
+  );
+}
+
+function TextureStage(props: { node: number | null }) {
+  const scaleFactor = windowState()?.scaleFactor ?? 1;
 
   // The stage's size, and the texture on it: `zoom` points per texture pixel, its top left corner at `x`, `y`.
   const stage = signal({ width: 0, height: 0 });
@@ -51,7 +89,7 @@ export function Viewer() {
   /** The channels the user chose, kept while stepping through textures; `null` lets each texture show what suits it. */
   const channels = signal<Shown | null>(null);
 
-  const node = () => row()?.node ?? null;
+  const node = () => props.node;
   const decoded = resource(
     () => {
       const archive = currentArchive();
@@ -150,22 +188,17 @@ export function Viewer() {
     if (pixels > want.pixels && want.pixels < Math.max(tex.width, tex.height)) untracked(() => wanted.set({ node: want.node, pixels }));
   });
 
-  effect(() => {
-    host?.focus();
-    return keymap.bind(
+  effect(() =>
+    keymap.bind(
       {
-        escape: closeViewer,
-        space: closeViewer,
-        left: () => stepViewer(-1),
-        right: () => stepViewer(1),
         "0": fit,
         "1": () => actualSize(),
         "=": () => zoomBy(-1, stage().width / 2, stage().height / 2),
         "-": () => zoomBy(1, stage().width / 2, stage().height / 2),
       },
       { when: "notEditing" },
-    );
-  });
+    ),
+  );
 
   // A drag pans; two presses in a row switch between fitting the stage and one pixel to one.
   let drag: { pageX: number; pageY: number; x: number; y: number } | null = null;
@@ -180,26 +213,7 @@ export function Viewer() {
   };
 
   return (
-    <View
-      ref={(ref) => {
-        host = ref;
-      }}
-      focusable
-      accessibilityLabel={t("viewer.label")}
-      class="absolute inset-0 bg-background"
-    >
-      <View class="h-11 flex-row items-center gap-3 border-b border-border px-3">
-        <Text class="flex-1 text-[13px] font-semibold text-foreground line-clamp-1">{row()?.name ?? ""}</Text>
-        <Text class="text-[13px] text-muted-foreground">{`${state().index + 1} / ${state().count}`}</Text>
-        <BaseButton
-          accessibilityLabel={t("viewer.close")}
-          tooltip={t("viewer.close")}
-          onPress={closeViewer}
-          class={`h-7 w-7 items-center justify-center rounded-md hover:bg-hover active:bg-pressed ${fades()}`}
-        >
-          <Icon icon={X} size={16} tint={colors.foreground} />
-        </BaseButton>
-      </View>
+    <>
       <View
         class="flex-1 overflow-hidden bg-field"
         onLayout={(event) => stage.set({ width: event.bounds.size.width, height: event.bounds.size.height })}
@@ -241,10 +255,8 @@ export function Viewer() {
             <Text class="text-[13px] text-muted-foreground">{failed() ? t("preview.decodeFailed") : t("browser.loading")}</Text>
           </View>
         </If>
-        <StepButton side="start" disabled={state().index === 0} onPress={() => stepViewer(-1)} />
-        <StepButton side="end" disabled={state().index === state().count - 1} onPress={() => stepViewer(1)} />
       </View>
-      <View class="h-9 flex-row items-center gap-3 border-t border-border px-3">
+      <View class="h-10 flex-row items-center gap-3 px-4">
         <If when={texture()}>
           {(tex) => (
             <>
@@ -255,13 +267,16 @@ export function Viewer() {
         </If>
         <View class="flex-1" />
         <Segmented<Shown>
-          class="h-6 w-52"
+          class="h-6 w-80"
           label={t("viewer.channels")}
           value={channels() ?? ((texture()?.channels as Shown | undefined) ?? "rgba")}
           options={[
             { value: "rgba", label: "RGBA" },
             { value: "rgb", label: "RGB" },
-            { value: "alpha", label: "Alpha" },
+            { value: "red", label: "R" },
+            { value: "green", label: "G" },
+            { value: "blue", label: "B" },
+            { value: "alpha", label: "A" },
           ]}
           onChange={(next) => channels.set(next)}
         />
@@ -269,7 +284,7 @@ export function Viewer() {
         <BarButton label={t("viewer.actual")} onPress={() => actualSize()} />
         <Text class="w-14 text-end text-[13px] text-muted-foreground">{`${Math.round(view().zoom * scaleFactor * 100)}%`}</Text>
       </View>
-    </View>
+    </>
   );
 }
 
@@ -281,7 +296,7 @@ function StepButton(props: { side: "start" | "end"; disabled: boolean; onPress: 
       disabled={props.disabled}
       onPress={props.onPress}
       style={{ top: "50%", marginTop: -20 }}
-      class={`absolute h-10 w-10 items-center justify-center rounded-full bg-raised shadow-sm hover:bg-hover active:bg-pressed disabled:opacity-0 ${fades()} ${
+      class={`absolute h-10 w-10 items-center justify-center rounded-lg bg-popover shadow-md disabled:opacity-0 ${
         props.side === "start" ? "left-3" : "right-3"
       }`}
     >
@@ -292,7 +307,7 @@ function StepButton(props: { side: "start" | "end"; disabled: boolean; onPress: 
 
 function BarButton(props: { label: string; onPress: () => void }) {
   return (
-    <BaseButton accessibilityLabel={props.label} onPress={props.onPress} class={`h-6 rounded-md px-2 hover:bg-hover active:bg-pressed ${fades()}`}>
+    <BaseButton accessibilityLabel={props.label} onPress={props.onPress} class={`h-6 justify-center rounded px-2 hover:bg-hover active:bg-pressed`}>
       <Text class="text-[13px] text-foreground">{props.label}</Text>
     </BaseButton>
   );

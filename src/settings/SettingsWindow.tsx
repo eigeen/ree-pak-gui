@@ -1,8 +1,8 @@
 // The settings window: its panes listed down the side, the open one beside them; a change takes effect at once.
-import { Clipboard, cleanup, computed, effect, List, type ListRef, appInfo, openUrl, signal, Scroll, Text, token, View, type JSX } from "nsh";
+import { appInfo, openUrl, signal, Scroll, Text, token, View, type JSX } from "nsh";
 import { Button as BaseButton, Dialog } from "nsh/base";
 import { t } from "nsh/i18n";
-import { AudioCache, Desktop, FileLists, Logs, StorageLocation } from "ree-native";
+import { AudioCache, Desktop, FileLists, StorageLocation } from "ree-native";
 
 import { Progress } from "@/components/ui/progress";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/menu";
@@ -11,13 +11,14 @@ import { Button } from "@/components/ui/button";
 import { formatSize } from "../browser/format";
 import { clearListCache } from "../lists";
 import { currentArchive } from "../store";
-import { line, logs } from "../log";
-import { Check, Copy, Icon, Info, X, type IconNode } from "@/lib/ui/icons";
+import { Icon, Info, X, type IconNode } from "@/lib/ui/icons";
 import { Segmented } from "../ui/segmented";
-import { List as ListIcon, Sliders } from "../ui/glyphs";
+import { Sliders } from "../ui/glyphs";
 import { Group, Choice, Row } from "./parts";
 import { settings, updateSettings, type Appearance, type Language } from "./store";
 import { checkForUpdates } from "../update";
+import { DIALOG, dialogShadow, VEIL } from "../ui/chrome";
+import { glides } from "../ui/motion";
 
 const HOMEPAGE = "https://github.com/eigeen/ree-pak-gui";
 
@@ -29,7 +30,6 @@ interface Pane {
 
 const PANES: Pane[] = [
   { label: () => t("settings.general"), icon: Sliders, view: GeneralPane },
-  { label: () => t("settings.logs"), icon: ListIcon, view: LogPane },
   { label: () => t("settings.about"), icon: Info, view: AboutPane },
 ];
 
@@ -44,84 +44,44 @@ export function SettingsWindow() {
       animation="fade"
       accessibilityLabel={t("settings.title")}
       onOpenChange={({ open }) => shown.set(open)}
-      backdropClass="bg-black/30"
-      class="m-auto h-[540px] max-h-[90%] w-[780px] max-w-[90%] flex-row overflow-hidden rounded-[12px] border border-border bg-popover shadow-lg"
+      backdropClass={VEIL}
+      class={`h-[540px] max-h-[90%] w-[780px] flex-row ${DIALOG}`}
+      style={dialogShadow()}
     >
-      <View class="w-[200px] gap-0.5 border-r border-border bg-sidebar px-2.5 pt-10">
+      <View class="w-[200px] ps-3 pt-12">
+        <View
+          class={`absolute start-3 end-0 top-12 h-8 rounded-lg bg-hover ${glides()}`}
+          style={{ transform: [{ translateY: PANES.indexOf(pane()) * 34 }] }}
+        />
         <Each of={PANES}>
           {(item) => (
             <BaseButton
               accessibilityLabel={item().label()}
               onPress={() => pane.set(item())}
-              class={`h-8 flex-row items-center gap-2 rounded-md px-2 ${pane() === item() ? "bg-hover" : "hover:bg-hover"}`}
+              class={`mb-0.5 h-8 flex-row items-center gap-2.5 rounded-lg px-2.5 ${pane() === item() ? "" : "hover:bg-hover active:bg-pressed"}`}
             >
-              <Icon icon={item().icon} size={16} tint={token(pane() === item() ? "primary" : "muted-foreground") as string} />
-              <Text class={`text-[13px] text-foreground ${pane() === item() ? "font-medium" : ""}`}>{item().label()}</Text>
+              <Icon icon={item().icon} size={16} tint={token(pane() === item() ? "accent-text" : "muted-foreground") as string} />
+              <Text class="text-[13px] text-foreground">{item().label()}</Text>
             </BaseButton>
           )}
         </Each>
       </View>
       <View class="flex-1">
         <View class="h-12 flex-row items-center px-6 pt-1">
-          <Text class="flex-1 text-[15px] font-bold text-foreground">{pane().label()}</Text>
+          <Text class="flex-1 text-[15px] font-semibold text-foreground">{pane().label()}</Text>
           <BaseButton
             accessibilityLabel={t("settings.close")}
             onPress={() => shown.set(false)}
-            class="h-6 w-6 items-center justify-center rounded-md hover:bg-hover active:bg-pressed"
+            class="h-6 w-6 items-center justify-center rounded hover:bg-hover active:bg-pressed"
           >
             <Icon icon={X} size={14} tint={token("muted-foreground") as string} />
           </BaseButton>
         </View>
-        <If when={pane().view === LogPane} else={
-          <Scroll class="flex-1" contentClass="gap-5 px-6 pt-2 pb-6">
-            {() => pane().view()}
-          </Scroll>
-        }>
-          <LogPane />
-        </If>
+        <Scroll class="flex-1" contentClass="gap-5 px-6 pt-2 pb-6">
+          {() => pane().view()}
+        </Scroll>
       </View>
     </Dialog>
-  );
-}
-
-function LogPane() {
-  const rows = computed(logs);
-  const copied = signal(false);
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let list: ListRef | null = null;
-  effect(() => {
-    if (rows().length) queueMicrotask(() => list?.scrollToEnd({ animated: false }));
-  });
-  cleanup(() => { if (timer != null) clearTimeout(timer); });
-  const copy = async () => {
-    await Clipboard.writeText(rows().map(line).join("\n"));
-    copied.set(true);
-    if (timer != null) clearTimeout(timer);
-    timer = setTimeout(() => copied.set(false), 1500);
-  };
-  return (
-    <View class="flex-1 gap-3 px-6 pb-5">
-      <View class="flex-row gap-2">
-        <Button size="sm" variant="outline" icon={copied() ? Check : Copy} disabled={!rows().length} onPress={() => void copy()}>{t("settings.copyAll")}</Button>
-        <Button size="sm" variant="outline" onPress={() => void Desktop.openFolder(Logs.folder())}>{t("settings.logFolder")}</Button>
-      </View>
-      <If when={rows().length > 0} else={
-        <View class="flex-1 items-center justify-center"><Text class="text-xs text-muted-foreground">{t("settings.emptyLogs")}</Text></View>
-      }>
-        <List class="flex-1" each={rows()} estimatedItemSize={24} keyExtractor={(row) => String(row.id)}
-          ref={(ref) => { list = ref; }} onLayout={() => list?.scrollToEnd({ animated: false })}>
-          {(entry) => (
-            <View class="flex-row gap-2 py-1">
-              <Text class="font-mono text-xs text-muted-foreground">{entry().time}</Text>
-              <If when={entry().level !== "info"}>
-                <Text class={`font-mono text-xs ${entry().level === "warn" ? "text-warning" : entry().level === "error" ? "text-destructive" : "text-muted-foreground"}`}>{entry().level}</Text>
-              </If>
-              <Text class="flex-1 font-mono text-xs text-foreground">{entry().text}</Text>
-            </View>
-          )}
-        </List>
-      </If>
-    </View>
   );
 }
 
@@ -333,7 +293,7 @@ function AboutPane() {
   return (
     <>
       <View class="items-center gap-1 py-2">
-        <Text class="text-[15px] font-bold text-foreground">{app.name}</Text>
+        <Text class="text-[15px] font-semibold text-foreground">{app.name}</Text>
         <If when={app.version}>
           {(version) => <Text class="text-[13px] text-muted-foreground">{t("settings.version", { version: version() })}</Text>}
         </If>

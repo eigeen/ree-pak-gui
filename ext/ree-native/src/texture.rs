@@ -48,6 +48,12 @@ pub enum Channels {
     Rgba,
     /// Color, opaque.
     Rgb,
+    /// The red channel as gray.
+    Red,
+    /// The green channel as gray.
+    Green,
+    /// The blue channel as gray.
+    Blue,
     /// The alpha channel as gray.
     Alpha,
 }
@@ -62,13 +68,19 @@ impl Channels {
             Channels::Auto => Channels::Rgba,
             other => other,
         };
+        let gray = |rgba: &mut [u8], channel: usize| {
+            rgba.chunks_exact_mut(4).for_each(|pixel| {
+                let value = pixel[channel];
+                pixel.copy_from_slice(&[value, value, value, 255]);
+            })
+        };
         match shown {
+            Channels::Auto | Channels::Rgba => {}
             Channels::Rgb => rgba.chunks_exact_mut(4).for_each(|pixel| pixel[3] = 255),
-            Channels::Alpha => rgba.chunks_exact_mut(4).for_each(|pixel| {
-                let alpha = pixel[3];
-                pixel.copy_from_slice(&[alpha, alpha, alpha, 255]);
-            }),
-            _ => {}
+            Channels::Red => gray(rgba, 0),
+            Channels::Green => gray(rgba, 1),
+            Channels::Blue => gray(rgba, 2),
+            Channels::Alpha => gray(rgba, 3),
         }
         shown
     }
@@ -77,6 +89,9 @@ impl Channels {
         match self {
             Channels::Auto | Channels::Rgba => "rgba",
             Channels::Rgb => "rgb",
+            Channels::Red => "red",
+            Channels::Green => "green",
+            Channels::Blue => "blue",
             Channels::Alpha => "alpha",
         }
     }

@@ -8,7 +8,7 @@ use nsh_gpu::{
 use serde_json::{Value, json};
 use std::{
     collections::{HashMap, HashSet},
-    sync::Arc,
+    sync::{Arc, Mutex, OnceLock},
 };
 
 const SHADER: &str = r#"
@@ -547,6 +547,93 @@ impl GpuRenderer for Renderer {
             }
         }
     }
+}
+
+/// The device thumbnails are drawn on, apart from the window's: a thumbnail never holds up a frame.
+fn thumbnail_device() -> Result<&'static Mutex<(w::Device, w::Queue)>, String> {
+    static DEVICE: OnceLock<Result<Mutex<(w::Device, w::Queue)>, String>> = OnceLock::new();
+    DEVICE
+        .get_or_init(|| {
+            let instance = w::Instance::default();
+            let adapter =
+                pollster::block_on(instance.request_adapter(&Default::default())).map_err(|error| error.to_string())?;
+            pollster::block_on(adapter.request_device(&Default::default()))
+                .map(Mutex::new)
+                .map_err(|error| error.to_string())
+        })
+        .as_ref()
+        .map_err(Clone::clone)
+}
+
+/// Draws `scene` from the preview's first angle on a clear ground: RGBA, `size` pixels a side. It is drawn at twice the
+/// size and averaged down, which smooths its edges.
+pub(super) fn thumbnail(scene: &Scene, size: u32) -> Result<Vec<u8>, String> {
+    let drawn = size * 2;
+    // Rows of a texture copied to a buffer start on this boundary.
+    let stride = (drawn * 4).next_multiple_of(w::COPY_BYTES_PER_ROW_ALIGNMENT);
+    let format = w::TextureFormat::Rgba8Unorm;
+    // One at a time: each holds a whole model on the device.
+    let guard = thumbnail_device()?.lock().unwrap();
+    let (device, queue) = &*guard;
+    let gpu = Arc::new(Uploaded::new(device, queue, scene)?);
+    let mut renderer = Renderer { model: Some(View::new(device, format, gpu)), yaw: -0.6, pitch: 0.35, ..Default::default() };
+    let usage = w::TextureUsages::RENDER_ATTACHMENT | w::TextureUsages::COPY_SRC;
+    let texture = surface(device, drawn, drawn, format, usage);
+    let target = texture.create_view(&Default::default());
+    let mut encoder = device.create_command_encoder(&Default::default());
+    renderer.render(&mut GpuFrame::new(nsh_gpu::GpuFrameParts::new(
+        device,
+        queue,
+        &target,
+        format,
+        (drawn, drawn),
+        1.,
+        Default::default(),
+        &mut encoder,
+        &mut vec![],
+    )));
+    let buffer = device.create_buffer(&w::BufferDescriptor {
+        label: None,
+        size: u64::from(stride) * u64::from(drawn),
+        usage: w::BufferUsages::COPY_DST | w::BufferUsages::MAP_READ,
+        mapped_at_creation: false,
+    });
+    encoder.copy_texture_to_buffer(
+        texture.as_image_copy(),
+        w::TexelCopyBufferInfo {
+            buffer: &buffer,
+            layout: w::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(stride), rows_per_image: None },
+        },
+        texture.size(),
+    );
+    queue.submit([encoder.finish()]);
+    let (sender, mapped) = std::sync::mpsc::channel();
+    buffer.slice(..).map_async(w::MapMode::Read, move |result| {
+        let _ = sender.send(result);
+    });
+    device.poll(w::PollType::wait_indefinitely()).map_err(|error| error.to_string())?;
+    mapped.recv().map_err(|error| error.to_string())?.map_err(|error| error.to_string())?;
+    let pixels = buffer.slice(..).get_mapped_range().map_err(|error| error.to_string())?;
+    Ok(halved(&pixels, stride as usize, size as usize))
+}
+
+/// Averages each 2 by 2 block of `pixels` into one of `size` a side; what is clear lends no color.
+fn halved(pixels: &[u8], stride: usize, size: usize) -> Vec<u8> {
+    let mut out = Vec::with_capacity(size * size * 4);
+    for y in 0..size {
+        for x in 0..size {
+            let mut sum = [0u32; 4];
+            for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                let at = (y * 2 + dy) * stride + (x * 2 + dx) * 4;
+                let alpha = u32::from(pixels[at + 3]);
+                (0..3).for_each(|c| sum[c] += u32::from(pixels[at + c]) * alpha);
+                sum[3] += alpha;
+            }
+            let color = |c: usize| (sum[c] / sum[3].max(1)) as u8;
+            out.extend([color(0), color(1), color(2), (sum[3] / 4) as u8]);
+        }
+    }
+    out
 }
 
 /// Validate WGSL and bindings on the actual backend; no window or TSX required.

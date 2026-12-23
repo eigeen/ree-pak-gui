@@ -1,5 +1,5 @@
-// The inspector beside the listing: what the selected file is and where it comes from, the paks it overrides, and
-// the start of its content as an image, text or bytes. With nothing selected in a folder, the folder itself.
+// The inspector beside the listing: the selected file's content as an image, a model, sound, text or bytes, then what
+// the file is and where it comes from, and the paks it overrides. With nothing selected in a folder, the folder itself.
 import { resource, Scroll, signal, Text, token, View, effect, type JSX } from "nsh";
 import { windowState } from "nsh/desktop";
 import { t } from "nsh/i18n";
@@ -7,8 +7,10 @@ import { TextureImage, type Archive, type FileDetails, type FolderDetails, type 
 
 import { File, Folder, Icon } from "@/lib/ui/icons";
 import { Segmented } from "../ui/segmented";
-import { currentArchive, currentFolder, inspectedNode, selectionSize } from "../store";
-import { archiveTitle, formatCount, formatSize } from "./format";
+import { currentArchive, currentFolder, inspectedNode, selectionSize, viewerState, viewSelected } from "../store";
+import { Maximize } from "../ui/glyphs";
+import { ToolbarButton } from "../ui/toolbar";
+import { archiveTitle, formatCount, formatSize, unreadableReason } from "./format";
 import { ModelView } from "./ModelView";
 import { SoundBankView } from "./SoundBankView";
 
@@ -16,6 +18,8 @@ import { SoundBankView } from "./SoundBankView";
 const PREVIEW_BYTES = 64 * 1024;
 /** Bytes the hexadecimal view lays out, 8 a line to fit the inspector; four hexadecimal digits number them. */
 const HEX_BYTES = 4096;
+/** The most the properties take under the preview, in points; more scroll. */
+const PROPERTIES = 260;
 
 export function Inspector() {
   const node = () => inspectedNode() ?? (selectionSize() === 0 ? currentFolder() : null);
@@ -61,14 +65,14 @@ function Placeholder() {
 function Header(props: { archive: Archive; path: string; isFile: boolean }) {
   const name = () => props.path.split("/").at(-1) || archiveTitle(props.archive);
   return (
-    <View class="gap-1 px-4 pt-3.5 pb-3">
+    <View class="gap-1 px-4 pt-4 pb-3">
       <View class="flex-row items-center gap-2">
-        <Icon icon={props.isFile ? File : Folder} size={16} weight={1.5} tint={token(props.isFile ? "muted-foreground" : "primary") as string} />
-        <Text class="flex-1 text-[15px] font-bold text-foreground line-clamp-1">{name()}</Text>
+        <Icon icon={props.isFile ? File : Folder} size={16} weight={1.5} tint={token("muted-foreground") as string} />
+        <Text class="flex-1 text-[15px] font-semibold text-foreground line-clamp-1">{name()}</Text>
       </View>
       <If when={props.path}>
         <View selectable>
-          <Text class="text-xs text-muted-foreground">{props.path}</Text>
+          <Text class="text-xs text-subtle">{props.path}</Text>
         </View>
       </If>
     </View>
@@ -82,7 +86,7 @@ function Properties(props: { rows: [string, string | null][] }) {
       <Each of={props.rows.filter(([, value]) => value != null)}>
         {(row) => (
           <View class="flex-row gap-3">
-            <Text class="w-16 text-[13px] text-muted-foreground">{row()[0]}</Text>
+            <Text class="w-16 text-[13px] text-subtle">{row()[0]}</Text>
             <View selectable class="flex-1">
               <Text class="text-[13px] text-foreground">{row()[1]}</Text>
             </View>
@@ -109,70 +113,74 @@ const compressionLabel = (compression: FileDetails["compression"]) =>
 
 function FileView(props: { archive: Archive; node: number; details: FileDetails }) {
   const pakName = (pak: number) => props.archive.pakSummaries()[pak]?.name ?? "";
-  // Encrypted entries and unknown compression have nothing to read; the details still say why.
-  const readable = () => props.details.encryption === "none" && props.details.compression !== "unknown";
+  // What cannot be read has no preview; the details still say why.
+  const unreadable = () => unreadableReason(props.details);
   const preview = resource(
-    () => (readable() ? { archive: props.archive, node: props.node } : null),
+    () => (unreadable() == null ? { archive: props.archive, node: props.node } : null),
     ({ archive, node }) => archive.preview(node, PREVIEW_BYTES),
   );
   const d = () => props.details;
   // What the file shows as besides text: a texture, a sound bank or a mesh.
   const media = (): MediaSource | null => {
-    if (!readable() || preview.loading()) return null;
+    if (unreadable() != null || preview.loading()) return null;
     const { archive, node } = props;
     const kind = preview()?.detectedKind === "tex" ? "image" : archive.isSoundBank(node) ? "sound" : archive.isModel(node) ? "model" : null;
     return kind ? { archive, node, kind } : null;
   };
   return (
     <>
-      <Properties
-        rows={[
-          [t("inspector.size"), formatSize(d().size)],
-          [t("inspector.compressed"), d().compression === "none" ? null : formatSize(d().compressedSize)],
-          [t("inspector.compression.label"), compressionLabel(d().compression)],
-          [t("inspector.encrypted"), d().encryption === "encrypted" ? t("inspector.yes") : null],
-          [t("inspector.detected"), d().named ? null : (preview()?.detectedKind ?? null)],
-          [t("inspector.pak"), pakName(d().pak)],
-          [t("inspector.offset"), d().offset],
-          [t("inspector.chunk"), d().chunk == null ? null : String(d().chunk)],
-          [t("inspector.hash"), d().hash],
-          [t("inspector.checksum"), d().checksum],
-        ]}
-      />
-      <If when={d().overrides.length > 0}>
-        <Section title={t("inspector.overrides")}>
-          <View class="gap-1 px-4 pb-3">
-            <Each of={d().overrides}>
-              {(o) => (
-                <View class="flex-row gap-3">
-                  <Text class="flex-1 text-xs text-foreground line-clamp-1">{pakName(o().pak)}</Text>
-                  <Text class="text-xs text-muted-foreground">{formatSize(o().size)}</Text>
-                </View>
-              )}
-            </Each>
-          </View>
-        </Section>
-      </If>
       <PreviewPane
         preview={preview.loading() ? undefined : preview()}
         media={media()}
-        error={!readable() ? (d().encryption === "encrypted" ? t("preview.encrypted") : t("preview.unsupported")) : preview.error() !== undefined ? t("preview.failed") : null}
+        error={unreadable() ?? (preview.error() !== undefined ? t("preview.failed") : null)}
       />
+      <Scroll class="shrink" contentClass="pt-3" style={{ flexGrow: 0, maxHeight: PROPERTIES }}>
+        <Properties
+          rows={[
+            [t("inspector.size"), formatSize(d().size)],
+            [t("inspector.compressed"), d().compression === "none" ? null : formatSize(d().compressedSize)],
+            [t("inspector.compression.label"), compressionLabel(d().compression)],
+            [t("inspector.encrypted"), d().encryption === "encrypted" ? t("inspector.yes") : null],
+            [t("inspector.detected"), d().named ? null : (preview()?.detectedKind ?? null)],
+            [t("inspector.pak"), pakName(d().pak)],
+            [t("inspector.offset"), d().offset],
+            [t("inspector.chunk"), d().chunk == null ? null : String(d().chunk)],
+            [t("inspector.hash"), d().hash],
+            [t("inspector.checksum"), d().checksum],
+          ]}
+        />
+        <If when={d().overrides.length > 0}>
+          <Section title={t("inspector.overrides")}>
+            <View class="gap-1 px-4 pb-3">
+              <Each of={d().overrides}>
+                {(o) => (
+                  <View class="flex-row gap-3">
+                    <Text class="flex-1 text-xs text-foreground line-clamp-1">{pakName(o().pak)}</Text>
+                    <Text class="text-xs text-muted-foreground">{formatSize(o().size)}</Text>
+                  </View>
+                )}
+              </Each>
+            </View>
+          </Section>
+        </If>
+      </Scroll>
     </>
   );
 }
 
-function Section(props: { title: string; children?: JSX.Element; trailing?: JSX.Element }) {
+function Section(props: { title: string; children: JSX.Element }) {
   return (
     <>
-      <View class="h-8 flex-row items-center gap-2 border-t border-border px-4">
-        <Text class="flex-1 text-[13px] font-medium text-muted-foreground">{props.title}</Text>
-        {props.trailing}
+      <View class="h-10 flex-row items-center gap-2 border-t border-border px-4">
+        <Text class="flex-1 text-xs text-subtle">{props.title}</Text>
       </View>
       {props.children}
     </>
   );
 }
+
+/** The bar over the preview, in points. */
+const BAR = 40;
 
 type TextureSource = { archive: Archive; node: number };
 type MediaSource = TextureSource & { kind: "image" | "sound" | "model" };
@@ -183,9 +191,9 @@ const MEDIA_LABEL = { image: "preview.image", sound: "preview.sound", model: "pr
 function PreviewPane(props: { preview: Preview | undefined; media: MediaSource | null; error: string | null }) {
   const mode = signal<"content" | "hex">("content");
   const hasContent = () => props.error == null && (props.media != null || props.preview?.text != null);
-  // A new file shows its content when it has some.
+  // A new file shows its content when it has some; so does one opened in the viewer.
   effect(() => {
-    if (props.preview) mode.set("content");
+    if (props.preview || viewerState()) mode.set("content");
   });
   const showing = () => (!hasContent() || mode() === "hex" ? "hex" : props.media ? "media" : "text");
   const body = () => {
@@ -196,25 +204,32 @@ function PreviewPane(props: { preview: Preview | undefined; media: MediaSource |
     return showing() === "text" ? p.text! : hexDump(p.bytes.subarray(0, HEX_BYTES));
   };
   const status = () => props.error != null || props.preview == null || props.preview.bytes.length === 0;
+  /** An image and a model fit in a square: the pane is no taller than wide for them, the properties close under it. */
+  const width = signal(0);
+  const square = () => showing() === "media" && props.media?.kind !== "sound";
   return (
-    <View class="flex-1">
-      <Section
-        title={t("preview.title")}
-        trailing={
-          <If when={hasContent()}>
-            <Segmented
-              label={t("preview.mode")}
-              value={mode()}
-              options={[
-                { value: "content", label: props.media ? t(MEDIA_LABEL[props.media.kind]) : t("preview.text") },
-                { value: "hex", label: t("preview.hex") },
-              ]}
-              onChange={(next) => mode.set(next)}
-              class="h-6 w-40"
-            />
+    <View
+      class="flex-1"
+      style={{ maxHeight: square() && width() > 0 ? width() + BAR : undefined }}
+      onLayout={({ bounds }) => width.set(bounds.size.width)}
+    >
+      <If when={hasContent()}>
+        <View class="flex-row items-center justify-between px-4 pb-2" style={{ height: BAR }}>
+          <Segmented
+            label={t("preview.mode")}
+            value={mode()}
+            options={[
+              { value: "content", label: props.media ? t(MEDIA_LABEL[props.media.kind]) : t("preview.text") },
+              { value: "hex", label: t("preview.hex") },
+            ]}
+            onChange={(next) => mode.set(next)}
+            class="w-44"
+          />
+          <If when={square()}>
+            <ToolbarButton icon={Maximize} label={t("viewer.open")} onPress={viewSelected} />
           </If>
-        }
-      />
+        </View>
+      </If>
       <If
         when={showing() === "media" ? props.media : null}
         else={
@@ -228,7 +243,9 @@ function PreviewPane(props: { preview: Preview | undefined; media: MediaSource |
         {(source) => (
           <If when={source().kind === "sound"} else={
             <If when={source().kind === "model"} else={<TextureView source={source()} />}>
-              <ModelView archive={source().archive} node={source().node} />
+              <View class="flex-1 px-4">
+                <ModelView archive={source().archive} node={source().node} />
+              </View>
             </If>
           }>
             <SoundBankView archive={source().archive} node={source().node} />
@@ -266,9 +283,10 @@ function TextureView(props: { source: TextureSource }) {
     if (failed()) console.error("texture: not decoded", decoded.error());
   });
   return (
-    <View class="flex-1 gap-2 px-4 pb-4">
+    <View class="flex-1 gap-2 px-4">
       <View
-        class="flex-1 items-center justify-center"
+        class="flex-1 items-center justify-center overflow-hidden rounded-lg bg-field"
+        onPress={(event) => event.clickCount === 2 && viewSelected()}
         onLayout={({ bounds }) => {
           const next = decodeSize(Math.max(bounds.size.width, bounds.size.height) * scale);
           if (next !== size()) size.set(next);

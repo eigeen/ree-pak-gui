@@ -7,7 +7,6 @@ import { t } from "nsh/i18n";
 import { Menu, MenuCheckboxItem, MenuContent, MenuItem, MenuSeparator, MenuShortcut, MenuTrigger } from "@/components/ui/menu";
 import { ChevronDown, Icon } from "@/lib/ui/icons";
 import { colors } from "@/lib/ui/theme";
-import { sinks } from "../ui/press";
 import { currentArchive, currentFilter, currentListing, currentPlace, setFilter } from "../store";
 import { formatCount } from "./format";
 
@@ -32,11 +31,11 @@ function FilterMenu<T>(props: {
         <BaseButton
           accessibilityLabel={props.title}
           disabled={props.entries.length === 0}
-          class={`h-7 max-w-48 flex-row items-center gap-1 rounded-full px-3 hover:bg-hover active:bg-pressed disabled:opacity-35 ${sinks()} ${
-            props.chosen.length > 0 ? "bg-sidebar-selected" : "bg-field"
+          class={`h-7 max-w-48 flex-row items-center gap-1 rounded-lg px-2.5 disabled:opacity-35 ${
+            props.chosen.length > 0 ? "bg-selected" : "hover:bg-hover active:bg-pressed"
           }`}
         >
-          <Text class={`text-[13px] line-clamp-1 ${props.chosen.length > 0 ? "text-accent-text font-medium" : "text-foreground"}`}>{summary()}</Text>
+          <Text class={`text-[13px] line-clamp-1 ${props.chosen.length > 0 ? "text-accent-text" : "text-foreground"}`}>{summary()}</Text>
           <Icon icon={ChevronDown} size={12} tint={colors.mutedForeground} />
         </BaseButton>
       </MenuTrigger>

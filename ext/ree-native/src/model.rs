@@ -5,6 +5,13 @@ use std::sync::{Mutex, OnceLock, Weak, atomic::AtomicU32};
 mod render;
 pub(super) use render::Renderer;
 
+/// Model `id` drawn on a clear ground, `size` pixels a side.
+pub(super) fn thumbnail(archive: &browser::Archive, id: u32, size: u32) -> Result<browser::Texture, String> {
+    let scene = archive.model(id, false, &Default::default()).map_err(|error| error.to_string())?;
+    let rgba = render::thumbnail(&scene, size)?;
+    Ok(browser::Texture { width: size, height: size, format: String::new(), pixel_width: size, pixel_height: size, rgba })
+}
+
 fn registry() -> &'static Mutex<Vec<(u32, Weak<Mutex<render::Asset>>)>> {
     static REGISTRY: OnceLock<Mutex<Vec<(u32, Weak<Mutex<render::Asset>>)>>> = OnceLock::new();
     REGISTRY.get_or_init(Mutex::default)

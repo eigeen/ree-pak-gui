@@ -10,9 +10,8 @@ import { Button } from "@/components/ui/button";
 import { Menu, MenuContent, MenuRadioItem, MenuTrigger } from "@/components/ui/menu";
 import { Progress } from "@/components/ui/progress";
 import { Check, ChevronDown, ChevronRight, Icon } from "@/lib/ui/icons";
-import { popInStyles } from "@/lib/ui/popup";
+import { popInStyles, popupSurface } from "@/lib/ui/popup";
 import { colors } from "@/lib/ui/theme";
-import { fades, sinks } from "../ui/press";
 import { applyListUpdate, currentArchive, useList } from "../store";
 import {
   cancelListDownload,
@@ -65,6 +64,9 @@ function listStatus(): { text: string; tone: "normal" | "muted" | "error" } {
   return inUse() ? { text: t("lists.local"), tone: "normal" } : { text: t("lists.none"), tone: "muted" };
 }
 
+/** How far the panel travels as it comes out. */
+const NUDGE = 4;
+
 const toneClass = { normal: "text-foreground", muted: "text-muted-foreground", error: "text-destructive" };
 
 export function ArchiveCard() {
@@ -77,28 +79,28 @@ export function ArchiveCard() {
       placement="right"
       align="start"
       offset={8}
-      popupClass="w-80 rounded-[10px] border border-border bg-popover p-1.5 shadow-lg"
-      // The panel grows out of the card's top corner, beside it, and goes back into it.
-      popupStyle={{ ...popInStyles("right").style, transformOrigin: "top left" }}
-      popupStartingStyle={popInStyles("right").starting}
-      popupEndingStyle={popInStyles("right").ending}
+      popupClass="w-80"
+      // The panel nudges out from the card's side and fades away in place.
+      popupStyle={{ ...popupSurface({ filter: true }), ...popInStyles("right", NUDGE).style }}
+      popupStartingStyle={popInStyles("right", NUDGE).starting}
+      popupEndingStyle={{ ...popInStyles("right").ending }}
       trigger={
         <BaseButton
           accessibilityLabel={t("lists.menu")}
-          class={`gap-1 rounded-[10px] bg-field px-3 py-2.5 hover:bg-hover active:bg-pressed ${fades()}`}
+          class="gap-0.5 rounded-lg px-2.5 py-2 hover:bg-hover active:bg-pressed"
         >
           <View class="flex-row items-center gap-1">
-            <Text class="flex-1 text-[15px] font-bold text-foreground line-clamp-1">{archiveTitle(currentArchive()!)}</Text>
+            <Text class="flex-1 text-[15px] font-semibold text-foreground line-clamp-1">{archiveTitle(currentArchive()!)}</Text>
             <Icon icon={ChevronRight} size={14} tint={colors.mutedForeground} />
           </View>
-          <Text class={`text-[13px] line-clamp-1 ${toneClass[listStatus().tone]}`}>{listStatus().text}</Text>
+          <Text class={`text-xs line-clamp-1 ${toneClass[listStatus().tone]}`}>{listStatus().text}</Text>
           <View class="flex-row gap-3">
             <If when={naming()?.choiceId != null && naming()!.totalFiles > 0}>
-              <Text class="text-[13px] text-muted-foreground">{t("lists.coverage", { percent: coverage(naming()!) })}</Text>
+              <Text class="text-xs text-subtle">{t("lists.coverage", { percent: coverage(naming()!) })}</Text>
             </If>
-            <Text class="text-[13px] text-muted-foreground">{t("browser.paks", { count: currentArchive()?.paks.length ?? 0 })}</Text>
+            <Text class="text-xs text-subtle">{t("browser.paks", { count: currentArchive()?.paks.length ?? 0 })}</Text>
             <If when={listUpdate()}>
-              <Text class="text-[13px] font-medium text-accent-text">{t("lists.updateFound")}</Text>
+              <Text class="text-xs text-accent-text">{t("lists.updateFound")}</Text>
             </If>
           </View>
         </BaseButton>
@@ -137,7 +139,7 @@ function ListPanel(props: { close: () => void }) {
   return (
     <View class="gap-1">
       <If when={currentGame()}>
-        {(game) => <Text class="px-2 pt-1.5 pb-0.5 text-[13px] font-medium text-muted-foreground">{t("lists.forGame", { game: game().toUpperCase() })}</Text>}
+        {(game) => <Text class="px-2 pt-1.5 pb-0.5 text-xs text-subtle">{t("lists.forGame", { game: game().toUpperCase() })}</Text>}
       </If>
       <Each of={choices()}>
         {(choice) => (
@@ -161,7 +163,7 @@ function ListPanel(props: { close: () => void }) {
       <Row label={t("lists.game")}>
         <Menu>
           <MenuTrigger>
-            <BaseButton accessibilityLabel={t("lists.game")} class={`h-7 flex-row items-center gap-1 rounded-full bg-field px-3 hover:bg-hover active:bg-pressed ${sinks()}`}>
+            <BaseButton accessibilityLabel={t("lists.game")} class="h-7 flex-row items-center gap-1 rounded-lg border border-input px-2.5 hover:bg-hover active:bg-pressed">
               <Text class="text-[13px] text-foreground">{currentGame()?.toUpperCase() ?? t("lists.noGame")}</Text>
               <Icon icon={ChevronDown} size={12} tint={colors.mutedForeground} />
             </BaseButton>
@@ -228,7 +230,7 @@ function ChoiceRow(props: { label: string; note?: string; checked?: boolean; onP
     <BaseButton
       accessibilityLabel={props.label}
       onPress={props.onPress}
-      class={`flex-row items-start gap-2 rounded-md px-2 py-1.5 hover:bg-hover active:bg-pressed ${fades()}`}
+      class="flex-row items-start gap-2 rounded-lg px-2 py-1.5 hover:bg-hover active:bg-pressed"
     >
       <View class="h-[18px] w-4 justify-center">
         <If when={props.checked}>
@@ -238,7 +240,7 @@ function ChoiceRow(props: { label: string; note?: string; checked?: boolean; onP
       <View class="flex-1 gap-0.5">
         <Text class="text-[13px] text-foreground line-clamp-1">{props.label}</Text>
         <If when={props.note}>
-          <Text class="text-[13px] text-muted-foreground line-clamp-1">{props.note}</Text>
+          <Text class="text-xs text-subtle line-clamp-1">{props.note}</Text>
         </If>
       </View>
     </BaseButton>

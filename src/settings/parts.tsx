@@ -10,11 +10,11 @@ export function Group(props: { title?: string; footer?: string; children: JSX.El
   return (
     <View class="gap-1.5">
       <If when={props.title}>
-        <Text class="px-3 text-[13px] font-semibold text-muted-foreground">{props.title}</Text>
+        <Text class="px-3 text-xs text-subtle">{props.title}</Text>
       </If>
-      <View class="rounded-[10px] bg-field px-3">{props.children}</View>
+      <View class="rounded-lg bg-field px-3">{props.children}</View>
       <If when={props.footer}>
-        <Text class="px-3 text-[13px] text-muted-foreground">{props.footer}</Text>
+        <Text class="px-3 text-xs text-subtle">{props.footer}</Text>
       </If>
     </View>
   );
@@ -23,11 +23,11 @@ export function Group(props: { title?: string; footer?: string; children: JSX.El
 /** A setting: its name (and what it is now, when the control does not show it) and its control. */
 export function Row(props: { label: string; detail?: string; children: JSX.Element }) {
   return (
-    <View class="min-h-10 flex-row items-center gap-3 border-b border-border/60 py-1.5 last:border-b-0">
+    <View class="min-h-10 flex-row items-center gap-3 border-b border-border py-1.5 last:border-b-0">
       <View class="flex-1">
         <Text class="text-[13px] text-foreground line-clamp-1">{props.label}</Text>
         <If when={props.detail}>
-          <Text class="text-[13px] text-muted-foreground line-clamp-1">{props.detail}</Text>
+          <Text class="text-xs text-subtle line-clamp-1">{props.detail}</Text>
         </If>
       </View>
       {props.children}
@@ -48,7 +48,7 @@ export function Choice<T extends string>(props: {
       <MenuTrigger>
         <BaseButton
           accessibilityLabel={props.label}
-          class="h-7 flex-row items-center gap-1 rounded-full bg-raised px-3 shadow-sm active:opacity-70"
+          class="h-7 flex-row items-center gap-1 rounded-lg border border-input px-2.5 hover:bg-hover active:bg-pressed"
         >
           <Text class="text-[13px] text-foreground">{shown()}</Text>
           <Icon icon={ChevronDown} size={12} tint={token("muted-foreground") as string} />

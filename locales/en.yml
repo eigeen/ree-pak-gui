@@ -11,6 +11,11 @@ browser:
   navigation: Navigation
   back: Back
   forward: Forward
+  up: Enclosing Folder
+  thumbnailSize: Thumbnail Size
+  small: S
+  medium: M
+  large: L
   export: Export…
   copyPath: Copy Path
   showInFolder: Show in Enclosing Folder
@@ -138,6 +143,8 @@ inspector:
   overrides: Overridden versions
 viewer:
   label: Viewer
+  open: View
+  key: Space
   close: Close
   previous: Previous
   next: Next
@@ -145,7 +152,6 @@ viewer:
   actual: Actual Size
   channels: Channels
 preview:
-  title: Preview
   mode: Preview mode
   image: Image
   text: Text
@@ -162,10 +168,6 @@ preview:
   meshes: "%{count} meshes"
   materials: "%{count} materials"
 settings:
-  logs: Logs
-  copyAll: Copy all
-  logFolder: Open log folder
-  emptyLogs: No logs yet
   open: Settings…
   title: Settings
   close: Close
@@ -214,9 +216,6 @@ model:
   hide: "Hide All"
   other: "Ungrouped"
   toggle: "Toggle %{name}"
-  fullScreen: Full screen
-  shownFull: Shown full screen
-  stage: Model preview
 sound:
   decoder: Audio decoder
   fromFile: Install from file…
@@ -277,3 +276,11 @@ find:
   label: Find
   close: Close
   none: No matches
+logs:
+  title: Log
+  show: Show
+  all: All
+  problems: Warnings and Errors
+  copy: Copy
+  folder: Open Folder
+  empty: Nothing logged yet

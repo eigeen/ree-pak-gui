@@ -13,6 +13,7 @@ import { popupSurface } from "@/lib/ui/popup";
 import { animate, EASINGS, motion } from "@/lib/ui/theme";
 import { cancelExport, currentExport, dismissExport, type ExportState } from "../store";
 import { formatCount, formatSize } from "./format";
+import { DIALOG, dialogShadow, VEIL } from "../ui/chrome";
 
 /** How long a clean finish stays. */
 const LINGER_MS = 5000;
@@ -38,10 +39,10 @@ export function ExportToast() {
         const entering = shown() == null || leaving;
         leaving = false;
         shown.set(state);
-        if (entering) void animate(rise, 1, { ...motion.default, spring: motion.springOf("smooth") });
+        if (entering) void animate(rise, 1, motion.default);
       } else if (shown() != null && !leaving) {
         leaving = true;
-        void animate(rise, 0, { duration: motion.fast.duration, timingFunction: EASINGS["ease-in"] }).then(() => {
+        void animate(rise, 0, { duration: motion.fast.duration, timingFunction: EASINGS.linear }).then(() => {
           if (leaving) shown.set(null);
           leaving = false;
         });
@@ -67,15 +68,15 @@ export function ExportToast() {
             style={{
               pointerEvents: "box-none",
               opacity: rise,
-              transform: [{ translateY: rise.interpolate({ inputRange: [0, 1], outputRange: [reduceMotion() ? 0 : 16, 0] }) }],
+              transform: [{ translateY: rise.interpolate({ inputRange: [0, 1], outputRange: [reduceMotion() ? 0 : 8, 0] }) }],
             }}
           >
             <View
               accessibilityLiveRegion="polite"
               onMouseEnter={() => hovered.set(true)}
               onMouseLeave={() => hovered.set(false)}
-              class="h-10 max-w-[90%] flex-row items-center gap-3"
-              style={[popupSurface({ filter: true }), { borderRadius: 20, padding: 0, paddingStart: 16, paddingEnd: 4 }]}
+              class="h-11 max-w-[90%] flex-row items-center gap-3"
+              style={[popupSurface({ filter: true }), { padding: 0, paddingStart: 16, paddingEnd: 8 }]}
             >
               <Status state={state()} onDetails={(summary) => failures.set(summary)} />
             </View>
@@ -177,15 +178,16 @@ function FailuresDialog(props: { summary: ExportSummary | null; onClose: () => v
       animation="fade"
       accessibilityLabel={t("export.failuresTitle")}
       onOpenChange={({ open }) => !open && props.onClose()}
-      backdropClass="bg-black/30"
-      class="m-auto max-h-[70%] w-[560px] max-w-[90%] overflow-hidden rounded-[12px] border border-border bg-popover shadow-lg"
+      backdropClass={VEIL}
+      class={`max-h-[70%] w-[560px] ${DIALOG}`}
+      style={dialogShadow()}
     >
       <View class="h-12 flex-row items-center ps-5 pe-3">
-        <Text class="flex-1 text-[15px] font-bold text-foreground">{t("export.failuresTitle")}</Text>
+        <Text class="flex-1 text-[15px] font-semibold text-foreground">{t("export.failuresTitle")}</Text>
         <BaseButton
           accessibilityLabel={t("export.dismiss")}
           onPress={props.onClose}
-          class="h-6 w-6 items-center justify-center rounded-md hover:bg-hover active:bg-pressed"
+          class="h-6 w-6 items-center justify-center rounded hover:bg-hover active:bg-pressed"
         >
           <Icon icon={X} size={14} tint={token("muted-foreground") as string} />
         </BaseButton>
@@ -193,7 +195,7 @@ function FailuresDialog(props: { summary: ExportSummary | null; onClose: () => v
       <Scroll class="shrink" contentClass="px-5 pb-5">
         <Each of={summary()?.failures ?? []}>
           {(failure) => (
-            <View class="gap-0.5 border-b border-border/60 py-2 last:border-b-0">
+            <View class="gap-0.5 border-b border-border py-2 last:border-b-0">
               <Text class="text-xs text-foreground">{failure().path}</Text>
               <Text class="text-[13px] text-muted-foreground">{failure().error}</Text>
             </View>

@@ -168,13 +168,13 @@ function Bank(props: { bank: SoundBank }) {
       <View class="h-8 flex-row items-center gap-1 px-2">
         <CheckBox label={t("sound.selectAll")} checked={checked()} partial={!checked() && visible().some((i) => selected().has(i))}
           onPress={toggleAll} />
-        <Text class="text-xs text-muted-foreground line-clamp-1">{filtering()
+        <Text class="text-xs text-subtle line-clamp-1">{filtering()
           ? `${formatCount(visible().length)} / ${formatCount(props.bank.count)}`
           : selected().size
           ? t("sound.selected", { count: formatCount(selected().size) })
           : t("sound.count", { count: formatCount(props.bank.count) })}</Text>
         <View class="flex-1 items-end">
-          <Input class="h-6 w-full max-w-40 rounded-md bg-field px-2 text-xs text-foreground" accessibilityLabel={t("sound.search")}
+          <Input class="h-6 w-full max-w-40 rounded bg-field px-2 text-xs text-foreground" accessibilityLabel={t("sound.search")}
           placeholder={t("sound.search")} value={query()} onChange={({ value }) => query.set(value)} />
         </View>
         <Menu>
@@ -189,7 +189,7 @@ function Bank(props: { bank: SoundBank }) {
           </MenuContent>
         </Menu>
       </View>
-      <If when={!visible().length}><Text class="px-3 py-2 text-xs text-muted-foreground">{t("sound.empty")}</Text></If>
+      <If when={!visible().length}><Text class="px-3 py-2 text-xs text-subtle">{t("sound.empty")}</Text></If>
       <List
         class="flex-1"
         each={entries(props.bank, visible())}
@@ -205,17 +205,17 @@ function Bank(props: { bank: SoundBank }) {
               <BaseButton
                 accessibilityLabel={t("sound.play", { index: entry().index })}
                 onPress={() => void play(entry().index)}
-                class={`flex-1 flex-row items-center gap-0.5 rounded-md px-0.5 ${active() ? "bg-hover" : "hover:bg-hover"}`}
+                class={`flex-1 flex-row items-center gap-0.5 rounded px-0.5 ${active() ? "bg-selected" : "hover:bg-hover"}`}
                 style={{ height: ROW_HEIGHT }}
               >
                 <If when={width() >= 280}><Icon icon={sounding() ? Pause : Play} size={12} tint={token(active() ? "primary" : "muted-foreground") as string} /></If>
-                <Text class="w-8 text-xs text-muted-foreground">{entry().index}</Text>
+                <Text class="w-8 text-xs text-subtle">{entry().index}</Text>
                 <Text class="flex-1 font-mono text-xs text-foreground line-clamp-1">{entry().id}</Text>
                 <If when={entry().languageId}>
-                  {(language) => <Text class="text-xs text-muted-foreground">{width() < 290 ? language() : t("sound.language", { id: language() })}</Text>}
+                  {(language) => <Text class="text-xs text-subtle">{width() < 290 ? language() : t("sound.language", { id: language() })}</Text>}
                 </If>
-                <Text class="w-12 text-end text-xs text-muted-foreground">{entry().duration == null ? "" : clock(entry().duration!)}</Text>
-                <Text class="w-12 text-end text-xs text-muted-foreground line-clamp-1">{formatSize(entry().size)}</Text>
+                <Text class="w-12 text-end text-xs text-subtle">{entry().duration == null ? "" : clock(entry().duration!)}</Text>
+                <Text class="w-12 text-end text-xs text-subtle line-clamp-1">{formatSize(entry().size)}</Text>
               </BaseButton>
             </View>
           );
@@ -276,13 +276,13 @@ function Transport(props: { playing: Playing | null; error: string | null; onTog
             accessibilityLabel={p().state === "playing" ? t("sound.pause") : t("sound.resume")}
             disabled={p().state === "decoding"}
             onPress={props.onToggle}
-            class="h-7 w-7 items-center justify-center rounded-md hover:bg-hover active:bg-pressed"
+            class="h-7 w-7 items-center justify-center rounded hover:bg-hover active:bg-pressed"
           >
             <Icon icon={p().state === "playing" ? Pause : Play} size={14} tint={token("foreground") as string} />
           </BaseButton>
           <Text class="text-xs text-foreground">{`#${p().index}`}</Text>
           <Progress class="flex-1" value={percent()} indeterminate={p().state === "decoding"} accessibilityLabel={t("sound.progress")} />
-          <Text class="w-[88px] text-end font-mono text-xs text-muted-foreground">{`${clock(p().time)} / ${clock(p().duration)}`}</Text>
+          <Text class="w-[88px] text-end font-mono text-xs text-subtle">{`${clock(p().time)} / ${clock(p().duration)}`}</Text>
         </>
       )}
     </If>

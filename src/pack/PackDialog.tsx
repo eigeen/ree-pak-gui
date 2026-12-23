@@ -13,6 +13,7 @@ import { Check, ChevronDown, File, Folder, Icon, X } from "@/lib/ui/icons";
 import { formatCount, formatSize } from "../browser/format";
 import { isExporting, writeOutput } from "../store";
 import { Segmented } from "../ui/segmented";
+import { DIALOG, dialogShadow, VEIL } from "../ui/chrome";
 
 const open = signal(false);
 /** The inputs, kept between openings so a pack can be written again after a change in them. */
@@ -29,8 +30,9 @@ export function PackDialog() {
       animation="fade"
       accessibilityLabel={t("pack.title")}
       onOpenChange={({ open: next }) => open.set(next)}
-      backdropClass="bg-black/30"
-      class="m-auto h-[560px] max-h-[90%] w-[720px] max-w-[90%] overflow-hidden rounded-[12px] border border-border bg-popover shadow-lg"
+      backdropClass={VEIL}
+      class={`h-[560px] max-h-[90%] w-[720px] ${DIALOG}`}
+      style={dialogShadow()}
     >
       <Pack />
     </Dialog>
@@ -62,7 +64,7 @@ function Pack() {
   return (
     <View class="flex-1" onFileDrop={({ uris }) => add(uris.map((uri) => fileURLToPath(uri)))}>
       <View class="h-12 flex-row items-center gap-2 ps-5 pe-3">
-        <Text class="flex-1 text-[15px] font-bold text-foreground">{t("pack.title")}</Text>
+        <Text class="flex-1 text-[15px] font-semibold text-foreground">{t("pack.title")}</Text>
         <Button size="sm" variant="outline" icon={Folder} onPress={() => void Desktop.pickFolder(null).then((path) => path && add([path]))}>
           {t("pack.addFolder")}
         </Button>
@@ -72,7 +74,7 @@ function Pack() {
         <BaseButton
           accessibilityLabel={t("pack.close")}
           onPress={() => open.set(false)}
-          class="ms-1 h-6 w-6 items-center justify-center rounded-md hover:bg-hover active:bg-pressed"
+          class="ms-1 h-6 w-6 items-center justify-center rounded hover:bg-hover active:bg-pressed"
         >
           <Icon icon={X} size={14} tint={token("muted-foreground") as string} />
         </BaseButton>
@@ -138,7 +140,7 @@ function Sources(props: { plan: RepackPlan | null }) {
               accessibilityLabel={t("pack.remove")}
               tooltip={t("pack.remove")}
               onPress={() => sources.update((now) => now.filter((other) => other !== path()))}
-              class="h-6 w-6 items-center justify-center rounded-md hover:bg-hover active:bg-pressed"
+              class="h-6 w-6 items-center justify-center rounded hover:bg-hover active:bg-pressed"
             >
               <Icon icon={X} size={12} tint={token("muted-foreground") as string} />
             </BaseButton>

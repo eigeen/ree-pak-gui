@@ -83,7 +83,7 @@ export interface PopupPositioning {
 }
 
 /** How far a popup slides out of its trigger's edge as it comes in when the theme preset specifies no offset. */
-const ENTER_DISTANCE = 4;
+const ENTER_DISTANCE = 0;
 
 /** The dot of a choice in a menu, and the corners that make it round: 6 points across. */
 const DOT = 6;

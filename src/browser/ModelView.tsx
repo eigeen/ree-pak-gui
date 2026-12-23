@@ -1,18 +1,19 @@
 // A model's preview: one session (the loaded model, its camera and display options) shown either in the inspector or
-// over the whole browser. Only one of the two draws at a time, and both draw the same uploaded meshes and textures, so
+// in the viewer over the browser. Only one of the two draws at a time, and both draw the same uploaded meshes and textures, so
 // going full screen and back neither loads nor uploads anything again. Camera state and visibility outlive texture
 // reloads; switching files resets both.
-import { computed, effect, gpuView, keymap, resource, Scroll, signal, Text, token, View, type JSX, type Signal } from "nsh";
+import { computed, effect, gpuView, resource, Scroll, signal, Text, token, untracked, View, type Signal } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import { t } from "nsh/i18n";
 import type { Archive, Bounds, MeshInfo, Model, Resolution } from "ree-native";
 
 import { Button } from "@/components/ui/button";
 import { Menu, MenuCheckboxItem, MenuContent, MenuLabel, MenuRadioItem, MenuSeparator, MenuTrigger } from "@/components/ui/menu";
-import { ChevronDown, ChevronRight, Icon, X } from "@/lib/ui/icons";
+import { ChevronDown, ChevronRight, Icon } from "@/lib/ui/icons";
 import { CheckBox } from "../ui/CheckBox";
-import { Maximize, Sliders } from "../ui/glyphs";
-import { formatCount } from "./format";
+import { Sliders } from "../ui/glyphs";
+import { closeViewer, currentArchive, viewerState, viewSelected } from "../store";
+import { formatCount, unreadableReason } from "./format";
 
 const ModelScene = gpuView<
   { model: number; hidden: number[]; grid: boolean; background: string; yaw: number; pitch: number; distance: number },
@@ -28,6 +29,7 @@ type Camera = { yaw: number; pitch: number; zoom: number };
 
 /** One model on screen: what loads it, how it is shown, and the camera both views share. */
 export interface ModelSession {
+  node: number;
   name: string;
   model: () => Model | null;
   failed: () => boolean;
@@ -39,10 +41,8 @@ export interface ModelSession {
   renderError: Signal<number | null>;
 }
 
-/** The session shown over the whole browser; `null` while the model shows in the inspector. */
-const stage = signal<ModelSession | null>(null);
-export const modelStage = () => stage();
-export const closeModelStage = () => stage.set(null);
+/** The inspector's session, which the viewer draws in its place; `null` while it shows no model. */
+const inspected = signal<ModelSession | null>(null);
 
 export function ModelView(props: { archive: Archive; node: number }) {
   const quality = signal<Resolution>("standard");
@@ -71,6 +71,7 @@ export function ModelView(props: { archive: Archive; node: number }) {
     return now && now.node === props.node ? now.model : null;
   };
   const session = computed<ModelSession>(() => ({
+    node: props.node,
     name: props.archive.row(props.node)?.name ?? "",
     model,
     failed: () => (loaded.error() !== undefined && !loaded.loading()) || renderError() === model()?.key,
@@ -81,57 +82,68 @@ export function ModelView(props: { archive: Archive; node: number }) {
     camera,
     renderError,
   }));
-  // Another file, or the inspector gone: the full-screen view was of this one.
   effect(() => {
     const mine = session();
+    inspected.set(mine);
     return () => {
-      if (stage() === mine) stage.set(null);
+      if (untracked(inspected) === mine) inspected.set(null);
     };
   });
-  const full = () => stage() === session();
-  const open = () => stage.set(session());
   return (
-    <View class="flex-1 gap-1 px-4 pb-3">
-      <ModelBar session={session()} extra={
-        <Button variant="ghost" size="sm" icon={Maximize} accessibilityLabel={t("model.fullScreen")} tooltip={t("model.fullScreen")} onPress={open} />
-      } />
-      <If when={!full()} else={
-        <View class="flex-1 items-center justify-center rounded-md bg-field">
-          <Text class="text-[13px] text-muted-foreground">{t("model.shownFull")}</Text>
-        </View>
-      }>
-        <ModelCanvas session={session()} class="flex-1 overflow-hidden rounded-md" onDoublePress={open} />
-      </If>
-    </View>
-  );
-}
-
-/** The model over the whole browser: Esc, the close button or a double press go back to the inspector. */
-export function ModelStage(props: { session: ModelSession }) {
-  effect(() => keymap.bind("escape", closeModelStage));
-  return (
-    <View class="absolute inset-0 bg-background" accessibilityLabel={t("model.stage")}>
-      <View class="h-11 flex-row items-center gap-2 border-b border-border ps-3 pe-2">
-        <Text class="text-[13px] font-semibold text-foreground line-clamp-1" style={{ flexShrink: 1 }}>{props.session.name}</Text>
-        <View class="flex-1" />
-        <ModelBar session={props.session} extra={
-          <Button variant="ghost" size="sm" icon={X} accessibilityLabel={t("viewer.close")} tooltip={t("viewer.close")} onPress={closeModelStage} />
-        } />
+    <View class="flex-1">
+      <View class="flex-1 overflow-hidden rounded-lg bg-field">
+        {/* One of the two draws at a time. */}
+        <If when={!viewerState()}>
+          <ModelCanvas session={session()} class="flex-1" onDoublePress={viewSelected} />
+        </If>
       </View>
-      <ModelCanvas session={props.session} class="flex-1" onDoublePress={closeModelStage} />
+      <ModelBar session={session()} />
     </View>
   );
 }
 
-/** Mesh visibility, the material count, reset and the display options, then `extra`. */
-function ModelBar(props: { session: ModelSession; extra: JSX.Element }) {
+/** Model `node` in the viewer. */
+export function ModelStage(props: { node: number }) {
+  /** The inspector's session follows the row the viewer selects; until it does, it is of another model. */
+  const session = () => {
+    const now = inspected();
+    return now?.node === props.node ? now : null;
+  };
+  /** A file that cannot be read has no session, and says why instead. */
+  const unreadable = () => {
+    const details = currentArchive()?.details(props.node);
+    return details && "hash" in details ? unreadableReason(details) : null;
+  };
+  return (
+    <If
+      when={session()}
+      else={
+        <View class="flex-1 items-center justify-center">
+          <Text class="text-[13px] text-muted-foreground">{unreadable() ?? t("browser.loading")}</Text>
+        </View>
+      }
+    >
+      {(now) => (
+        <>
+          <ModelCanvas session={now()} class="flex-1" onDoublePress={closeViewer} />
+          <View class="px-3">
+            <ModelBar session={now()} />
+          </View>
+        </>
+      )}
+    </If>
+  );
+}
+
+/** Mesh visibility, the material count, reset and the display options. */
+function ModelBar(props: { session: ModelSession }) {
   const s = () => props.session;
   const meshes = computed(() => s().model()?.meshes ?? []);
   const materialCount = computed(() => s().model()?.materials.length ?? 0);
   return (
-    <View class="h-8 flex-row items-center gap-1">
+    <View class="h-10 flex-row items-center gap-1">
       <MeshMenu meshes={meshes()} hidden={s().hidden()} onChange={(next) => s().hidden.set(next)} />
-      <Text class="flex-1 text-xs text-muted-foreground line-clamp-1">{materialCount() === 1 ? t("model.oneMaterial") : t("preview.materials", { count: formatCount(materialCount()) })}</Text>
+      <Text class="flex-1 text-xs text-subtle line-clamp-1">{materialCount() === 1 ? t("model.oneMaterial") : t("preview.materials", { count: formatCount(materialCount()) })}</Text>
       <Button variant="ghost" size="sm" onPress={() => s().camera.set(START)}>{t("model.reset")}</Button>
       <Menu>
         <MenuTrigger>
@@ -151,7 +163,6 @@ function ModelBar(props: { session: ModelSession; extra: JSX.Element }) {
           <MenuCheckboxItem checked={s().grid()} closeOnSelect={false} onSelect={() => s().grid.set(!s().grid())}>{t("model.grid")}</MenuCheckboxItem>
         </MenuContent>
       </Menu>
-      {props.extra}
     </View>
   );
 }
@@ -264,14 +275,14 @@ function MeshMenu(props: { meshes: MeshInfo[]; hidden: Set<number>; onChange: (n
                   <View class="flex-row items-center">
                     <CheckBox label={t("model.toggle", { name: group().name })} checked={visible() === group().rows.length}
                       partial={visible() > 0 && visible() < group().rows.length} onPress={() => toggle(group().rows)} />
-                    <BaseButton class="h-7 flex-1 flex-row items-center gap-1 rounded-md hover:bg-hover active:bg-pressed" onPress={() => {
+                    <BaseButton class="h-7 flex-1 flex-row items-center gap-1 rounded-lg hover:bg-hover active:bg-pressed" onPress={() => {
                       const next = new Set(collapsed());
                       if (!next.delete(group().name)) next.add(group().name);
                       collapsed.set(next);
                     }}>
                       <Icon icon={folded() ? ChevronRight : ChevronDown} size={12} tint={token("muted-foreground") as string} />
                       <Text class="flex-1 text-[13px] font-medium text-foreground line-clamp-1">{group().name}</Text>
-                      <Text class="px-2 text-xs text-muted-foreground">{`${visible()}/${group().rows.length}`}</Text>
+                      <Text class="px-2 text-xs text-subtle">{`${visible()}/${group().rows.length}`}</Text>
                     </BaseButton>
                   </View>
                   <If when={!folded()}>

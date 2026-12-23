@@ -29,7 +29,6 @@ import type { Listing, Row, SortKey } from "ree-native";
 
 import { menuPopup, MenuSeparator } from "@/components/ui/menu";
 import { ChevronDown, ChevronRight, ChevronUp, File, Folder, Icon } from "@/lib/ui/icons";
-import { motionClass } from "@/lib/ui/motion";
 import { EASING_BEZIERS } from "@/lib/ui/schema";
 import { animate, EASINGS, motion } from "@/lib/ui/theme";
 import {
@@ -42,6 +41,7 @@ import {
   currentSort,
   currentTextFilter,
   extendSelection,
+  hasThumbnail,
   openViewer,
   requestedFocus,
   reveal,
@@ -50,11 +50,13 @@ import {
   setExpanded,
   toggleRow,
   toggleSort,
+  viewSelected,
 } from "../store";
 import { ExportItems, shortcutLabel, ShortcutItem } from "./ExportItems";
 import { formatSize } from "./format";
 import { createBoxSelect } from "./boxSelect";
 import { listingError } from "./listing";
+import { turns } from "../ui/motion";
 import { createFind, FindBar, FindMarks, Marked } from "./FindBar";
 
 export function FileTable() {
@@ -167,11 +169,11 @@ export function FileTable() {
     return now && row < now.listing.length ? now.at(row) : undefined;
   };
 
-  // A folder opens, a texture opens in the viewer; in a flat listing another file opens its folder, with it selected.
+  // A folder opens, a texture or a model opens in the viewer; in a flat listing another file opens its folder, with it selected.
   const open = (row: number) => {
     const target = rowAt(row);
-    if (target?.kind === "tex") openViewer(row);
-    else if (target && (target.isDir || listing()?.flat)) reveal(target.node);
+    if (openViewer(row)) return;
+    if (target && (target.isDir || listing()?.flat)) reveal(target.node);
   };
 
   /** Opens folder row `row` in place or closes it; `follow` keeps the keyboard cursor on the selection (the arrows). */
@@ -310,10 +312,10 @@ export function FileTable() {
     const search = now === "search";
     const width = (key: string, initial: number) => widths()[`${now}.${key}`] ?? initial;
     const rest: Column[] = [
-      ...(flat ? [{ key: "folder", title: t("browser.column.folder"), width: width("folder", search ? 150 : 200) }] : []),
+      ...(flat ? [{ key: "folder", title: t("browser.column.folder"), width: width("folder", search ? 130 : 200) }] : []),
       { key: "kind", title: t("browser.column.kind"), width: width("kind", flat ? 64 : 80) },
       { key: "size", title: t("browser.column.size"), width: width("size", flat ? 80 : 90), end: true },
-      ...(now === "pak" ? [] : [{ key: "pak", title: t("browser.column.pak"), width: width("pak", search ? 170 : 200) }]),
+      ...(now === "pak" ? [] : [{ key: "pak", title: t("browser.column.pak"), width: width("pak", search ? 130 : 200) }]),
     ];
     const initial = search ? 200 : flat ? 240 : 280;
     const left = tableWidth() - 2 * INSET - rest.reduce((sum, column) => sum + column.width, 0);
@@ -395,14 +397,14 @@ export function FileTable() {
                   onPress={(event) => press(index(), event)}
                   onToggle={() => toggleFolder(index(), false)}
                   onMenu={() => menuOn(index())}
-                  menu={() => <RowMenu node={row().node} flat={layout() !== "folder"} />}
+                  menu={() => <RowMenu row={row()} flat={layout() !== "folder"} />}
                 />
               )}
             </List>
             <If when={box.rect()}>
               {(rect) => (
-                <View class="absolute rounded-[3px] border border-selection" style={{ left: rect().x, top: rect().y, width: rect().width, height: rect().height, pointerEvents: "none" }}>
-                  <View class="absolute inset-0 bg-selection opacity-20" />
+                <View class="absolute rounded border border-primary" style={{ left: rect().x, top: rect().y, width: rect().width, height: rect().height, pointerEvents: "none" }}>
+                  <View class="absolute inset-0 bg-selected" />
                 </View>
               )}
             </If>
@@ -432,7 +434,7 @@ export function FileTable() {
 /** The column titles: a press sorts, a drag of a title's end edge resizes its column, the columns after it moving along. */
 function Header(props: { columns: Column[]; outline: boolean; onResize: (key: string, width: number) => void }) {
   return (
-    <View class="h-6 flex-row border-b border-border" style={{ paddingHorizontal: INSET }}>
+    <View class="flex-row" style={{ height: HEADER, paddingHorizontal: INSET }}>
       <Each of={props.columns.map((column) => column.key)}>
         {(key) => {
           // By key: a column's cell outlives the width it is dragged to, and so does the drag.
@@ -452,7 +454,7 @@ function Header(props: { columns: Column[]; outline: boolean; onResize: (key: st
                 class={`flex-1 flex-row items-center gap-1 pe-2 ${column().key !== "name" ? "ps-2" : ""} ${column().end ? "justify-end" : ""}`}
               >
                 {column().end && chevron()}
-                <Text class={`text-[13px] line-clamp-1 ${sorted() ? "text-foreground" : "text-muted-foreground"}`}>{column().title}</Text>
+                <Text class={`text-xs line-clamp-1 ${sorted() ? "text-foreground" : "text-subtle"}`}>{column().title}</Text>
                 {!column().end && chevron()}
               </BaseButton>
               <View
@@ -469,7 +471,7 @@ function Header(props: { columns: Column[]; outline: boolean; onResize: (key: st
                   from = null;
                 }}
               >
-                <View class="my-1.5 w-px flex-1 bg-transparent group-hover:bg-border group-active:bg-primary" />
+                <View class="my-2 w-px flex-1 bg-transparent group-hover:bg-input group-active:bg-primary" />
               </View>
             </View>
           );
@@ -479,7 +481,7 @@ function Header(props: { columns: Column[]; outline: boolean; onResize: (key: st
   );
 }
 
-/** One row: its stripe or the selection behind it, and a cell per column. An outline indents the name by depth, the
+/** One row: the pointer's wash or the selection behind it, and a cell per column. An outline indents the name by depth, the
  * disclosure in the indent so the icons of one level line up whether they open or not. */
 function RowView(props: {
   row: Row;
@@ -500,10 +502,7 @@ function RowView(props: {
   onMenu: () => void;
   menu: () => JSX.Element;
 }) {
-  // A selected row is the accent: its text and icons turn to the accent's own ink.
   const selected = () => props.selected;
-  const ink = (key: string) =>
-    selected() ? "text-selection-foreground" : key === "name" ? "text-foreground" : "text-muted-foreground";
   const text = (key: string) => {
     const row = props.row;
     if (key === "folder") return row.folder;
@@ -514,15 +513,14 @@ function RowView(props: {
     return row.name;
   };
   const body = (
-    // Opaque under its stripe: a row moving down covers the rows fading in where a folder opened. The stripe and the
-    // selection are inset and rounded, as Finder's list.
+    // Opaque under its wash: a row moving down covers the rows fading in where a folder opened.
     <View
       class="bg-background"
       style={{ height: ROW_HEIGHT, paddingHorizontal: INSET, opacity: props.opacity ?? 1 }}
       onPress={props.onPress}
     >
       <View
-        class={`flex-1 flex-row items-center ${selected() ? "bg-selection" : props.index % 2 ? "bg-stripe" : ""}`}
+        class={`flex-1 flex-row items-center ${selected() ? "bg-selected" : "hover:bg-hover"}`}
         style={{
           borderTopLeftRadius: selected() && props.joinsAbove ? 0 : RADIUS,
           borderTopRightRadius: selected() && props.joinsAbove ? 0 : RADIUS,
@@ -545,12 +543,12 @@ function RowView(props: {
                       onPress={props.onToggle}
                       class="h-full w-3.5 items-center justify-center"
                     >
-                      <View class={`${props.row.expanded ? "rotate-90" : ""} ${motionClass("transform", "fast")}`}>
+                      <View class={`${props.row.expanded ? "rotate-90" : ""} ${turns()}`}>
                         <Icon
                           icon={ChevronRight}
                           size={10}
                           weight={2.5}
-                          tint={(selected() ? token("selection-foreground") : token("muted-foreground")) as string}
+                          tint={token("subtle") as string}
                         />
                       </View>
                     </BaseButton>
@@ -560,13 +558,13 @@ function RowView(props: {
                   icon={props.row.isDir ? Folder : File}
                   size={16}
                   weight={1.5}
-                  tint={(selected() ? token("selection-foreground") : props.row.isDir ? token("primary") : token("muted-foreground")) as string}
+                  tint={token(props.row.isDir ? "muted-foreground" : "subtle") as string}
                 />
-                <Marked class={`flex-1 text-[13px] line-clamp-1 ${ink("name")}`} name={props.row.name} mark={props.mark} />
+                <Marked class={"flex-1 text-[13px] text-foreground line-clamp-1"} name={props.row.name} mark={props.mark} />
               </View>
             ) : (
               <View style={cellBox(column())} class="flex-row items-center overflow-hidden px-2">
-                <Text class={`flex-1 text-[13px] line-clamp-1 ${column().end ? "text-end" : ""} ${ink(column().key)}`}>
+                <Text class={`flex-1 text-xs text-subtle line-clamp-1 ${column().end ? "text-end" : ""}`}>
                   {text(column().key)}
                 </Text>
               </View>
@@ -591,15 +589,19 @@ function RowView(props: {
   );
 }
 
-/** What a row's context menu offers for the selection; `node` is the row it opened on. */
-export function RowMenu(props: { node: number; flat: boolean }) {
+/** What a row's context menu offers for the selection; `row` is the one it opened on. */
+export function RowMenu(props: { row: Row; flat: boolean }) {
   return (
     <>
+      <If when={hasThumbnail(props.row)}>
+        <ShortcutItem label={t("viewer.open")} keys={t("viewer.key")} onSelect={viewSelected} />
+        <MenuSeparator />
+      </If>
       <ExportItems />
       <MenuSeparator />
       <ShortcutItem label={t("browser.copyPath")} keys={shortcutLabel("C")} onSelect={() => void copySelectedPaths()} />
       <If when={props.flat}>
-        <ShortcutItem label={t("browser.showInFolder")} onSelect={() => reveal(props.node)} />
+        <ShortcutItem label={t("browser.showInFolder")} onSelect={() => reveal(props.row.node)} />
       </If>
     </>
   );
@@ -638,19 +640,19 @@ function snapshot(listing: Listing, splice: Splice | undefined): Snapshot {
 /** The push of a folder opening or closing: the rows past it move as one, its items fading out (they show by `fade`). */
 function pushing() {
   return {
-    duration: motion.fast.duration,
-    update: { type: "bezier" as const, bezier: [...EASING_BEZIERS["ease-out"]] as [number, number, number, number] },
+    duration: motion.default.duration,
+    update: { type: "bezier" as const, bezier: [...EASING_BEZIERS["out-quint"]] as [number, number, number, number] },
     delete: {
       type: "bezier" as const,
-      bezier: [...EASING_BEZIERS["ease-in"]] as [number, number, number, number],
+      bezier: [...EASING_BEZIERS.linear] as [number, number, number, number],
       property: "opacity" as const,
-      duration: motion.state.duration,
+      duration: motion.fast.duration,
     },
   };
 }
 
-const enter = () => ({ duration: motion.fast.duration, timingFunction: EASINGS["ease-out"] });
-const exit = () => ({ duration: motion.state.duration, timingFunction: EASINGS["ease-in"] });
+const enter = () => ({ duration: motion.default.duration, timingFunction: EASINGS["out-quint"] });
+const exit = () => ({ duration: motion.fast.duration, timingFunction: EASINGS.linear });
 
 /** The rows an edge passes over as a folder opens or closes, `span` of them shown at once. */
 type Fold = { from: number; to: number; span: number };
@@ -663,12 +665,11 @@ type Layout = "folder" | "search" | "pak";
 const NO_ROWS: readonly Row[] = [];
 /** Rows read from Rust in one call. */
 const BLOCK = 64;
-/** As Finder's list: 13-point text in rows half as tall again (a little more for CJK glyphs). */
-const ROW_HEIGHT = 22;
-/** The stripe and the selection sit this far in from the list's sides, with these corners. */
-const INSET = 10;
+const ROW_HEIGHT = 28;
+/** A row's wash and the selection sit this far in from the list's sides, with these corners. */
+const INSET = 8;
 /** The title row's height. */
-const HEADER = 24;
+const HEADER = 28;
 /** The keys that start a find over the list, and the text each types: letters, digits and what file names hold. */
 const TYPED: Record<string, string> = (() => {
   const keys: Record<string, string> = { minus: "-", "shift+minus": "_", ".": "." };
@@ -679,10 +680,10 @@ const TYPED: Record<string, string> = (() => {
   for (const c of "0123456789") keys[c] = c;
   return keys;
 })();
-const RADIUS = 5;
+const RADIUS = 8;
 /** Where a name cell's content starts, and where its text does (the name title lines up with it): past the
  * disclosure (14) in an outline, and the icon (16), 6 apart. */
-const NAME_START = 4;
+const NAME_START = 6;
 const NAME_TEXT_OUTLINE = NAME_START + 14 + 6 + 16 + 6;
 const NAME_TEXT_FLAT = NAME_START + 16 + 6;
 /** How far each level of an outline is indented, in points. */
