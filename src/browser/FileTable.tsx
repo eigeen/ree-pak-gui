@@ -34,6 +34,7 @@ import { animate, EASINGS, motion } from "@/lib/ui/theme";
 import {
   clearSelection,
   copySelectedPaths,
+  currentArchive,
   currentQueryFilter,
   currentListing,
   currentPlace,
@@ -53,10 +54,12 @@ import {
   viewSelected,
 } from "../store";
 import { ExportItems, shortcutLabel, ShortcutItem } from "./ExportItems";
-import { formatSize } from "./format";
+import { formatSize, itemCount } from "./format";
 import { createBoxSelect } from "./boxSelect";
 import { listingError } from "./listing";
 import { turns } from "../ui/motion";
+import { isBookmarked, toggleBookmark } from "../bookmarks";
+import { createHoverPreview, HoverPreview } from "./HoverPreview";
 import { createFind, FindBar, FindMarks, Marked } from "./FindBar";
 
 export function FileTable() {
@@ -156,6 +159,8 @@ export function FileTable() {
       host?.focus();
     },
   );
+
+  const preview = createHoverPreview();
 
   /** Whether row `row` is selected (none past either end), read again when the selection changes. */
   const isSelected = (row: number) => {
@@ -278,6 +283,7 @@ export function FileTable() {
   /** A press on row `row`: alone, with the toggle modifier, or extending from the anchor; twice opens it. */
   const press = (row: number, event: { modifiers: { control: boolean; platform: boolean; shift: boolean }; clickCount: number }) => {
     host?.focus();
+    preview.hide();
     if (event.clickCount === 2) {
       open(row);
       return;
@@ -291,6 +297,7 @@ export function FileTable() {
   /** A context menu opens on row `row`: it acts on the selection, which takes the row unless it holds it already. */
   const menuOn = (row: number) => {
     host?.focus();
+    preview.hide();
     if (isSelected(row)) return;
     cursor = row;
     selectRow(row);
@@ -346,7 +353,10 @@ export function FileTable() {
       onFocusIn={() => focused.set(true)}
       onFocusOut={() => focused.set(false)}
       onMouseEnter={() => hovered.set(true)}
-      onMouseLeave={() => hovered.set(false)}
+      onMouseLeave={() => {
+        hovered.set(false);
+        preview.hide();
+      }}
       onKeyDown={(event) => {
         const { control, platform, alt, altGraph } = event.modifiers;
         if (finder.found() || event.defaultPrevented || ((control || alt) && !altGraph) || platform) return;
@@ -396,6 +406,8 @@ export function FileTable() {
                   mark={mark()}
                   onPress={(event) => press(index(), event)}
                   onToggle={() => toggleFolder(index(), false)}
+                  onEnter={(at) => preview.enter(row(), at)}
+                  onLeave={() => preview.leave(row())}
                   onMenu={() => menuOn(index())}
                   menu={() => <RowMenu row={row()} flat={layout() !== "folder"} />}
                 />
@@ -411,6 +423,9 @@ export function FileTable() {
           </View>
         </View>
       </Scroll>
+      <If when={preview.shown()}>
+        {(now) => <HoverPreview archive={currentArchive()!} node={now().node} at={now().at} />}
+      </If>
       <If when={finder.found()}>
         {(found) => (
           <>
@@ -498,6 +513,9 @@ function RowView(props: {
   mark: string | null;
   onPress: (event: { modifiers: { control: boolean; platform: boolean; shift: boolean }; clickCount: number }) => void;
   onToggle: () => void;
+  /** The pointer came onto it, with where in the window its preview goes, or left it. */
+  onEnter: (at: { x: number; y: number }) => void;
+  onLeave: () => void;
   /** Its context menu is opening. */
   onMenu: () => void;
   menu: () => JSX.Element;
@@ -506,7 +524,7 @@ function RowView(props: {
   const text = (key: string) => {
     const row = props.row;
     if (key === "folder") return row.folder;
-    if (key === "kind") return row.isDir ? t("browser.kind.folder") : row.kind;
+    if (key === "kind") return row.isDir ? itemCount(row.childCount) : row.kind;
     if (key === "size") return formatSize(row.size);
     // As the sidebar names them: `re_chunk_000`, a patch with its full name.
     if (key === "pak") return row.pak.replace(/\.pak$/i, "");
@@ -518,6 +536,12 @@ function RowView(props: {
       class="bg-background"
       style={{ height: ROW_HEIGHT, paddingHorizontal: INSET, opacity: props.opacity ?? 1 }}
       onPress={props.onPress}
+      onMouseEnter={({ position, pagePosition }) => {
+        // Past the names, so the rows around stay readable, but not far from the pointer in a wide window.
+        const name = byKey(props.columns, "name").width + INSET - position.x;
+        props.onEnter({ x: pagePosition.x + Math.max(0, Math.min(name, PREVIEW_REACH)), y: pagePosition.y });
+      }}
+      onMouseLeave={props.onLeave}
     >
       <View
         class={`flex-1 flex-row items-center ${selected() ? "bg-selected" : "hover:bg-hover"}`}
@@ -597,6 +621,13 @@ export function RowMenu(props: { row: Row; flat: boolean }) {
         <ShortcutItem label={t("viewer.open")} keys={t("viewer.key")} onSelect={viewSelected} />
         <MenuSeparator />
       </If>
+      <If when={props.row.isDir}>
+        <ShortcutItem
+          label={isBookmarked(props.row.node) ? t("bookmarks.remove") : t("bookmarks.add")}
+          onSelect={() => toggleBookmark(props.row.node)}
+        />
+        <MenuSeparator />
+      </If>
       <ExportItems />
       <MenuSeparator />
       <ShortcutItem label={t("browser.copyPath")} keys={shortcutLabel("C")} onSelect={() => void copySelectedPaths()} />
@@ -666,6 +697,8 @@ const NO_ROWS: readonly Row[] = [];
 /** Rows read from Rust in one call. */
 const BLOCK = 64;
 const ROW_HEIGHT = 28;
+/** The farthest from the pointer a row's preview goes. */
+const PREVIEW_REACH = 220;
 /** A row's wash and the selection sit this far in from the list's sides, with these corners. */
 const INSET = 8;
 /** The title row's height. */

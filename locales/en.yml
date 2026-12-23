@@ -42,8 +42,6 @@ browser:
     kind: Kind
     size: Size
     pak: Source
-  kind:
-    folder: Folder
 export:
   preparing: Preparing export…
   running: "Exporting %{done} of %{total} files, %{size}"
@@ -63,6 +61,43 @@ export:
   ways: Export Options
   reveal: Open Folder
   dismiss: Dismiss
+categories:
+  title: Categories
+  characters: Characters
+  players: Players
+  fighters: Fighters
+  avatars: Avatars
+  npcs: NPCs
+  enemies: Enemies
+  monsters: Monsters
+  largeMonsters: Large Monsters
+  smallMonsters: Small Monsters
+  endemicLife: Endemic Life
+  animals: Animals
+  palico: Palicoes
+  palamute: Palamutes
+  seikret: Seikrets
+  equipment: Equipment
+  maleArmor: Male Armor
+  femaleArmor: Female Armor
+  accessories: Accessories
+  weapons: Weapons
+  weaponsItems: Weapons & Items
+  items: Items
+  keyItems: Key Items
+  props: Props
+  stages: Stages
+  vfx: VFX
+bookmarks:
+  title: Bookmarks
+  add: Add Bookmark
+  remove: Remove Bookmark
+otherParts:
+  label: Matching files
+  title: "%{count} more matching files, %{size}"
+  remember: Don't ask again
+  without: Export Selected Only
+  with: Export Both
 conflicts:
   label: Existing files
   title: "%{count} files already exist in the destination"
@@ -179,6 +214,9 @@ settings:
   appearanceDark: Dark
   language: Language
   languageSystem: System
+  export: Export
+  otherParts: Matching streaming files
+  otherPartsAsk: Always ask
   version: Version %{version}
   homepage: Project page
   openHomepage: Open
@@ -210,6 +248,7 @@ model:
   theme: "Match Theme"
   black: "Black"
   white: "White"
+  wireframe: "Wireframe"
   grid: "Ground Grid"
   visibility: "Mesh Visibility"
   show: "Show All"

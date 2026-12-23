@@ -6,6 +6,7 @@ import {
   Archive,
   Desktop,
   type AudioFormat,
+  type Export,
   type ExportConflict,
   type ExportFormat,
   type ExportLayout,
@@ -13,6 +14,7 @@ import {
   type ExportSummary,
   type ListChoice,
   type Listing,
+  type OtherPart,
   type QueryFilter,
   type QuerySource,
   type ReadyList,
@@ -21,6 +23,7 @@ import {
   type TextMatch,
 } from "ree-native";
 
+import { settings, updateSettings } from "./settings/store";
 import { checkListUpdate, clearListState, getList, planList, takeListUpdate } from "./lists";
 
 export type Sort = { key: SortKey; descending: boolean };
@@ -542,6 +545,8 @@ export interface OutputTask {
 
 export type ExportState =
   | { phase: "choosing" }
+  /** Asking whether the other parts of the files go along. */
+  | { phase: "otherParts"; files: OtherPart[] }
   /** Asking which existing files to replace: `count` conflicts, read from `job`. */
   | { phase: "conflicts"; job: OutputTask; count: number }
   /** `status` is `null` while the destination is looked over. */
@@ -553,7 +558,7 @@ const exportState = signal<ExportState | null>(null);
 export const currentExport = () => exportState();
 export const isExporting = () => {
   const phase = exportState()?.phase;
-  return phase === "choosing" || phase === "conflicts" || phase === "running";
+  return phase === "choosing" || phase === "otherParts" || phase === "conflicts" || phase === "running";
 };
 
 /** The folder the last export went to, where the next one's folder picker starts. */
@@ -579,12 +584,43 @@ export async function exportSelection(layout: ExportLayout = "selection", format
   const current = listing();
   if (current == null || selectedCount() === 0 || isExporting()) return;
   const job = current.exportSelection(layout, format);
+  const before = exportState();
+  try {
+    if ((await decideOtherParts(job)) === "stop") return;
+  } finally {
+    exportState.set(before);
+  }
   await writeOutput(async (dest) => ({
     scan: () => job.scan(dest),
     conflicts: (start, end) => job.conflicts(start, end),
     run: (skip, onProgress) => job.run(dest, skip, onProgress),
     cancel: () => job.cancel(),
   }));
+}
+
+/** Hears the dialog's answer about the other parts, `null` to stop. */
+let answerOtherParts: ((answer: { include: boolean; remember: boolean } | null) => void) | null = null;
+export const resolveOtherParts = (answer: { include: boolean; remember: boolean } | null) => answerOtherParts?.(answer);
+
+/** Takes the files' other parts along or leaves them, as the settings say or the user answers. */
+async function decideOtherParts(job: Export): Promise<"go" | "stop"> {
+  const choice = settings().otherParts;
+  if (choice === "with") job.includeOtherParts();
+  if (choice !== "ask") return "go";
+  exportState.set({ phase: "choosing" });
+  const files = await job.otherParts();
+  if (files.length === 0) return "go";
+  const answer = await new Promise<{ include: boolean; remember: boolean } | null>((resolve) => {
+    answerOtherParts = (given) => {
+      answerOtherParts = null;
+      resolve(given);
+    };
+    exportState.set({ phase: "otherParts", files });
+  });
+  if (!answer) return "stop";
+  if (answer.include) job.includeOtherParts();
+  if (answer.remember) updateSettings({ otherParts: answer.include ? "with" : "without" });
+  return "go";
 }
 
 /** Asks for a folder, makes the task for it with `prepare`, asks once about the existing files it would replace, then

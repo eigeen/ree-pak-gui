@@ -62,6 +62,61 @@ fn missing_material_is_optional_but_an_external_lod0_buffer_is_required() {
     let error = a.model(a.resolve(names[1]).unwrap(), false, &p).err().unwrap();
     assert!(error.to_string().contains("streaming mesh"));
 }
+/// The oldest layout: materials with one albedo texture each.
+fn material_file(materials: &[(&str, &str)]) -> Vec<u8> {
+    let mut bytes = b"MDF\0\x01\0".to_vec();
+    bytes.extend((materials.len() as u16).to_le_bytes());
+    bytes.resize(16 + materials.len() * (64 + 24), 0);
+    for (i, (name, texture)) in materials.iter().enumerate() {
+        let header = 16 + i * 64;
+        let binding = 16 + materials.len() * 64 + i * 24;
+        let mut text = |at: usize, value: &str| {
+            let end = bytes.len() as u64;
+            bytes[at..at + 8].copy_from_slice(&end.to_le_bytes());
+            bytes.extend(value.encode_utf16().chain([0]).flat_map(u16::to_le_bytes));
+        };
+        text(header, name);
+        text(binding, "ALBD");
+        text(binding + 16, texture);
+        bytes[header + 20..header + 24].copy_from_slice(&1u32.to_le_bytes());
+        bytes[header + 40..header + 48].copy_from_slice(&(binding as u64).to_le_bytes());
+    }
+    bytes
+}
+#[test]
+fn materials_come_from_the_nearest_file_that_defines_them() {
+    let t = tempfile::tempdir().unwrap();
+    let pak = t.path().join("a.pak");
+    let names = [
+        "natives/STM/tops_1_z.mdf2.10",
+        "natives/STM/tops_1.mdf2.10",
+        "natives/STM/helm.mdf2.10",
+    ];
+    write_pak(
+        &pak,
+        &[
+            (names[0], &material_file(&[("body", "variant.tex"), ("belt", "belt.tex")])),
+            (names[1], &material_file(&[("body", "own.tex")])),
+            (names[2], &material_file(&[("body", "helm.tex"), ("glass", "glass.tex")])),
+        ],
+    );
+    let a = Archive::open(&[pak], Some(&FileNameTable::from_list(names).unwrap())).unwrap();
+    let mut res = Resources {
+        a: &a,
+        p: &ExportProgress::default(),
+        preferred: 0,
+        dirs: FxHashMap::default(),
+    };
+    let mut materials = ["body", "belt", "glass", "unknown"].map(|name| PreviewMaterial {
+        name: name.into(),
+        ..Default::default()
+    });
+    res.fill_materials("natives/stm/tops_1", &mut materials).unwrap();
+    assert_eq!(
+        materials.map(|m| m.albedo_texture_path),
+        [Some("own.tex"), Some("belt.tex"), Some("glass.tex"), None].map(|v| v.map(str::to_owned))
+    );
+}
 #[test]
 fn prefers_same_source_even_under_a_patch_and_honours_streaming_order() {
     let t = tempfile::tempdir().unwrap();
@@ -69,7 +124,7 @@ fn prefers_same_source_even_under_a_patch_and_honours_streaming_order() {
     let patch = t.path().join("b.pak");
     let names = [
         "natives/STM/hero_a.mdf2.42",
-        "natives/STM/hero_b.mdf2.50",
+        "natives/STM/hero_a.mdf2.50",
         "natives/STM/body.tex.1",
         "natives/STM/streaming/body.tex.1",
     ];
@@ -85,7 +140,7 @@ fn prefers_same_source_even_under_a_patch_and_honours_streaming_order() {
         preferred: 0,
         dirs: FxHashMap::default(),
     };
-    let m = res.find("natives/stm/hero", ".mdf2.", true).unwrap();
+    let m = res.find("natives/stm/hero_a", ".mdf2.").unwrap();
     assert_eq!(res.bytes(m).unwrap(), b"original");
     let mesh = "natives/stm/hero.mesh.1";
     assert!(res.texture(mesh, "missing.tex", false).is_none());

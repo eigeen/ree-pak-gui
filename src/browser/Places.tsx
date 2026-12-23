@@ -1,12 +1,14 @@
-// The sidebar's places: all of the archive's files, then its paks in load order, with how many of each pak's files are
+// The sidebar's places: all of the archive's files, the game's categories, the bookmarked folders, then its paks in load order, with how many of each pak's files are
 // the ones in use. The mark of the place on screen glides from one to the next. A drag up or down moves a pak in the
 // load order, the paks it passes making room.
-import { Scroll, signal, Text, token, View, type JSX } from "nsh";
+import { openUrl, Scroll, signal, Text, token, View, type JSX } from "nsh";
 import { menuPopup, MenuItem, MenuSeparator } from "@/components/ui/menu";
 import { Button, ContextMenu } from "nsh/base";
 import { t } from "nsh/i18n";
 
 import { Folder, Icon, type IconSource } from "@/lib/ui/icons";
+import { bookmarks, toggleBookmark } from "../bookmarks";
+import { categories, categoriesFromSource, CATEGORY_SOURCE } from "../categories";
 import { Package } from "../ui/glyphs";
 import { glides } from "../ui/motion";
 import {
@@ -24,8 +26,10 @@ import { formatCount, formatSize } from "./format";
 /** A row, and from one row to the next. */
 const ROW = 32;
 const PITCH = ROW + 2;
-/** The title over the paks. */
+/** The title over a section. */
 const TITLE = 36;
+/** The height of a section of `rows` folders, which is not there without any. */
+const section = (rows: number) => (rows > 0 ? TITLE + rows * PITCH : 0);
 /** How far the pointer moves up or down before a press becomes a drag. */
 const SLOP = 4;
 
@@ -75,10 +79,19 @@ export function Places() {
   let last = 0;
   const mark = () => {
     const pak = shown();
-    if (pak != null) last = PITCH + TITLE + pak * PITCH + offset(pak);
-    else if (currentFolder() != null) last = 0;
+    const folder = currentFolder();
+    const preset = categories().map(({ node }) => node);
+    const kept = bookmarks();
+    const keptTop = PITCH + section(preset.length);
+    if (pak != null) last = keptTop + section(kept.length) + TITLE + pak * PITCH + offset(pak);
+    else if (folder != null) {
+      if (preset.includes(folder)) last = PITCH + TITLE + preset.indexOf(folder) * PITCH;
+      else last = kept.includes(folder) ? keptTop + TITLE + kept.indexOf(folder) * PITCH : 0;
+    }
     return last;
   };
+  /** The folder on screen is one of the categories; its bookmark, if any, is then not the marked row. */
+  const inCategory = () => categories().some(({ node }) => node === currentFolder());
   const marked = () => shown() != null || currentFolder() != null;
 
   return (
@@ -92,10 +105,64 @@ export function Places() {
           icon={Folder}
           label={t("sidebar.all")}
           count={archive().row(archive().root)?.fileCount ?? 0}
-          selected={currentFolder() != null}
+          selected={currentFolder() != null && !inCategory() && !bookmarks().includes(currentFolder()!)}
           onPress={() => navigate(archive().root)}
         />
-        <View class="flex-row items-end justify-between px-2.5 pb-1.5" style={{ height: TITLE, marginTop: PITCH - ROW }}>
+        <View style={{ height: PITCH - ROW }} />
+        <If when={categories().length > 0}>
+          <View class="flex-row items-end justify-between px-2.5 pb-1.5" style={{ height: TITLE }}>
+            <Text class="text-xs text-subtle">{t("categories.title")}</Text>
+            <If when={categoriesFromSource()}>
+              <Button accessibilityLabel={CATEGORY_SOURCE.name} tooltip={CATEGORY_SOURCE.url} onPress={() => void openUrl(CATEGORY_SOURCE.url)}>
+                <Text class="text-xs text-subtle hover:text-foreground">{CATEGORY_SOURCE.name}</Text>
+              </Button>
+            </If>
+          </View>
+        </If>
+        <Each of={categories()}>
+          {(category) => (
+            <View style={{ height: PITCH }}>
+              <PlaceRow
+                icon={Folder}
+                label={t(`categories.${category().id}`)}
+                count={archive().row(category().node)?.fileCount ?? 0}
+                hint={archive().path(category().node)}
+                selected={currentFolder() === category().node}
+                onPress={() => navigate(category().node)}
+              />
+            </View>
+          )}
+        </Each>
+        <If when={bookmarks().length > 0}>
+          <View class="justify-end px-2.5 pb-1.5" style={{ height: TITLE }}>
+            <Text class="text-xs text-subtle">{t("bookmarks.title")}</Text>
+          </View>
+        </If>
+        <Each of={bookmarks()}>
+          {(node) => (
+            <View style={{ height: PITCH }}>
+              <ContextMenu
+                trigger={
+                  <PlaceRow
+                    icon={Folder}
+                    label={archive().row(node())?.name ?? ""}
+                    count={archive().row(node())?.fileCount ?? 0}
+                    hint={archive().path(node())}
+                    selected={currentFolder() === node() && !inCategory()}
+                    onPress={() => navigate(node())}
+                  />
+                }
+                popupStyle={chrome.popupStyle}
+                popupStartingStyle={chrome.popupStartingStyle}
+                popupEndingStyle={chrome.popupEndingStyle}
+                backdropStyle={chrome.backdropStyle}
+              >
+                <MenuItem onSelect={() => toggleBookmark(node())}>{t("bookmarks.remove")}</MenuItem>
+              </ContextMenu>
+            </View>
+          )}
+        </Each>
+        <View class="flex-row items-end justify-between px-2.5 pb-1.5" style={{ height: TITLE }}>
           <Text class="text-xs text-subtle">{t("sidebar.paks")}</Text>
           <If when={rebuilding() != null}><Text class="text-xs text-subtle">{t("paks.updating")}</Text></If>
         </View>

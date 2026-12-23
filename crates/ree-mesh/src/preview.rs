@@ -30,3 +30,23 @@ pub struct PreviewBounds {
     pub sphere_center: [f32; 3],
     pub sphere_radius: f32,
 }
+
+impl PreviewBounds {
+    /// The box around the points, and the sphere around that box.
+    pub fn around<'a>(points: impl IntoIterator<Item = &'a [f32; 3]>) -> Self {
+        let (mut min, mut max) = ([f32::MAX; 3], [f32::MIN; 3]);
+        for point in points {
+            for axis in 0..3 {
+                min[axis] = min[axis].min(point[axis]);
+                max[axis] = max[axis].max(point[axis]);
+            }
+        }
+        let half: [f32; 3] = std::array::from_fn(|i| (max[i] - min[i]) / 2.);
+        Self {
+            min,
+            max,
+            sphere_center: std::array::from_fn(|i| min[i] + half[i]),
+            sphere_radius: half.iter().map(|v| v * v).sum::<f32>().sqrt(),
+        }
+    }
+}

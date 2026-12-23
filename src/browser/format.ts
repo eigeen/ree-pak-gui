@@ -31,6 +31,11 @@ export function isSingular(count: number): boolean {
   return count === 1;
 }
 
+/** `1 item`, `1,204 items`. */
+export function itemCount(count: number): string {
+  return isSingular(count) ? t("browser.items.one") : t("browser.items.other", { count: formatCount(count) });
+}
+
 /** The folder the first pak sits in (`Dragons Dogma 2`): what the archive is called. */
 export function archiveTitle(archive: Archive): string {
   const parts = (archive.paks[0] ?? "").split(/[\\/]/);

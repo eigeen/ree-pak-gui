@@ -72,6 +72,8 @@ pub enum ExportFormat {
 pub struct ExportOptions {
     pub layout: ExportLayout,
     pub format: ExportFormat,
+    /// Also write the files' other parts (`Archive::missing_parts`).
+    pub other_parts: bool,
     /// Files left out: nodes of `export_conflicts` the user chose to keep.
     pub skip: FxHashSet<NodeId>,
     /// Existing files the user chose to replace: nodes of `export_conflicts`. Any other file found in a target's place
@@ -309,7 +311,7 @@ impl Archive {
     /// Keeps only a directory index and archive location per job, regardless of path length.
     /// The picked nodes less those inside a picked folder, which brings them along: a folder opened in place can be
     /// selected together with some of its files, and each file goes out once, where its folder puts it.
-    fn outermost(&self, nodes: impl IntoIterator<Item = NodeId>) -> Vec<NodeId> {
+    pub(crate) fn outermost(&self, nodes: impl IntoIterator<Item = NodeId>) -> Vec<NodeId> {
         let picked: Vec<NodeId> = nodes.into_iter().collect();
         let folders: FxHashSet<NodeId> = picked.iter().copied().filter(|&id| self.is_dir(id)).collect();
         if folders.is_empty() {
@@ -324,7 +326,24 @@ impl Archive {
         let mut plan = Plan { jobs: Vec::new(), directories: Vec::new(), alias_directories: FxHashSet::default(), bytes: 0 };
         let mut ancestors = FxHashMap::default();
         let mut skipped = 0;
-        let mut picked = self.outermost(nodes).into_iter();
+        let picked = self.outermost(nodes);
+        let others = if options.other_parts { self.other_parts(&picked) } else { Vec::new() };
+        // At the destination's top both parts of a file would have one name: the streamed ones go in a folder.
+        let streamed = |id| self.streaming_folder(id);
+        let mixed = options.layout == ExportLayout::Selection
+            && (!others.is_empty()
+                || picked.iter().any(|&id| streamed(id).is_some()) && picked.iter().any(|&id| streamed(id).is_none()));
+        let mut streaming = None;
+        let mut top = |id, plan: &mut Plan| match streamed(id).filter(|_| mixed) {
+            Some(folder) => *streaming.get_or_insert_with(|| {
+                plan.directories.push(Directory { node: folder, parent: 0, files: 0 });
+                let directory = plan.directories.len() as u32;
+                plan.alias_directories.insert(directory);
+                directory
+            }),
+            None => 0,
+        };
+        let mut picked = picked.into_iter();
         let mut stack: Vec<(u32, std::slice::Iter<'_, NodeId>)> = Vec::new();
         while !progress.is_cancelled() {
             let (directory, id) = match stack.last_mut() {
@@ -337,30 +356,30 @@ impl Archive {
                 }
                 None => {
                     let Some(id) = picked.next() else {
+                        for parts in &others {
+                            let (above, base) = match options.layout {
+                                ExportLayout::Selection => (self.parent(parts.root), top(parts.root, &mut plan)),
+                                ExportLayout::FullPath => (None, 0),
+                            };
+                            for &id in &parts.files {
+                                let directory = self.ancestor_directories(id, above, base, &mut plan, &mut ancestors);
+                                self.plan_file(id, directory, options, &mut plan, &mut skipped);
+                            }
+                        }
                         progress.skipped.store(skipped, Ordering::Relaxed);
                         plan.count_files();
                         return Some(plan);
                     };
-                    let top = match options.layout {
-                        ExportLayout::Selection => 0,
-                        ExportLayout::FullPath => self.ancestor_directories(id, &mut plan, &mut ancestors),
+                    let directory = match options.layout {
+                        ExportLayout::Selection => top(id, &mut plan),
+                        ExportLayout::FullPath => self.ancestor_directories(id, None, 0, &mut plan, &mut ancestors),
                     };
-                    (top, id)
+                    (directory, id)
                 }
             };
             let Some(node) = tree.node(id) else { continue };
             match &node.kind {
-                NodeKind::File { .. } if options.skip.contains(&id) => skipped += 1,
-                NodeKind::File { .. } if options.format == ExportFormat::Png && !is_texture_name(&node.name) => {}
-                NodeKind::File { slot, size, .. } => {
-                    let (pak, offset) = self.disk_order(*slot);
-                    plan.jobs.push(Job { offset, pak, node: id, directory });
-                    plan.bytes += size;
-                    // The destination's top takes picks from any folder (a search's, an outline's), which may share a name.
-                    if directory == 0 || options.format != ExportFormat::Raw || paths::can_alias(&node.name) {
-                        plan.alias_directories.insert(directory);
-                    }
-                }
+                NodeKind::File { .. } => self.plan_file(id, directory, options, &mut plan, &mut skipped),
                 NodeKind::Dir { children, .. } => {
                     plan.directories.push(Directory { node: id, parent: directory, files: 0 });
                     stack.push((plan.directories.len() as u32, children.iter()));
@@ -370,13 +389,40 @@ impl Archive {
         None
     }
 
-    /// Plans the folders holding `id` in the archive, from the top down, once for all the picked items they hold.
-    /// Returns the folder `id` goes in.
-    fn ancestor_directories(&self, id: NodeId, plan: &mut Plan, planned: &mut FxHashMap<NodeId, u32>) -> u32 {
-        let root = self.root();
+    /// Plans a file to go in `directory`, unless `options` leave it out.
+    fn plan_file(&self, id: NodeId, directory: u32, options: &ExportOptions, plan: &mut Plan, skipped: &mut u64) {
+        let node = self.tree().get(id);
+        let NodeKind::File { slot, size, .. } = &node.kind else { return };
+        if options.skip.contains(&id) {
+            *skipped += 1;
+            return;
+        }
+        if options.format == ExportFormat::Png && !is_texture_name(&node.name) {
+            return;
+        }
+        let (pak, offset) = self.disk_order(*slot);
+        plan.jobs.push(Job { offset, pak, node: id, directory });
+        plan.bytes += size;
+        // The destination's top takes picks from any folder (a search's, an outline's), which may share a name.
+        if directory == 0 || options.format != ExportFormat::Raw || paths::can_alias(&node.name) {
+            plan.alias_directories.insert(directory);
+        }
+    }
+
+    /// Plans the folders holding `id` in the archive, from under `above` (the root when `None`) down, inside `base`,
+    /// once for all the items they hold. Returns the folder `id` goes in.
+    fn ancestor_directories(
+        &self,
+        id: NodeId,
+        above: Option<NodeId>,
+        base: u32,
+        plan: &mut Plan,
+        planned: &mut FxHashMap<NodeId, u32>,
+    ) -> u32 {
+        let root = above.unwrap_or(self.root());
         let chain: Vec<NodeId> =
             std::iter::successors(self.parent(id), |&dir| self.parent(dir)).take_while(|&dir| dir != root).collect();
-        let mut directory = 0;
+        let mut directory = base;
         for &dir in chain.iter().rev() {
             let parent = directory;
             directory = *planned.entry(dir).or_insert_with(|| {
@@ -821,6 +867,55 @@ mod tests {
         assert_eq!(fs::read(out.join("natives/STM/ui/deep/b.tex.1")).unwrap(), b"bb");
         assert_eq!(fs::read(out.join("natives/STM/c.msg.2")).unwrap(), b"c");
         assert_eq!(fs::read_dir(&out).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn other_parts_come_along_in_a_streaming_folder_without_clashing() {
+        let dir = tempfile::tempdir().unwrap();
+        let archive = open_pak(
+            dir.path(),
+            &[
+                ("natives/STM/ch/a.tex.1", b"small"),
+                ("natives/STM/ch/deep/b.tex.1", b"b"),
+                ("natives/STM/ch/c.msg.2", b"c"),
+                ("natives/STM/streaming/ch/a.tex.1", b"large a"),
+                ("natives/STM/streaming/ch/deep/b.tex.1", b"large b"),
+                ("natives/STM/streaming/ch/alone.tex.1", b"no other part"),
+            ],
+        );
+        let node = |path: &str| archive.resolve(path).unwrap();
+        let written = |picked: &[NodeId], layout, name: &str| {
+            let out = dir.path().join(name);
+            let options = ExportOptions { layout, other_parts: true, ..ExportOptions::default() };
+            let report = archive.export(picked.iter().copied(), &out, &options, &ExportProgress::default());
+            assert_eq!(report.failures, []);
+            let mut files: Vec<_> = walkdir::WalkDir::new(&out)
+                .into_iter()
+                .map(Result::unwrap)
+                .filter(|entry| entry.file_type().is_file())
+                .map(|entry| entry.path().strip_prefix(&out).unwrap().to_str().unwrap().replace('\\', "/"))
+                .collect();
+            files.sort();
+            files
+        };
+
+        let folder = node("natives/STM/ch");
+        assert_eq!(archive.missing_parts([folder]).len(), 2);
+        assert_eq!(
+            written(&[folder], ExportLayout::Selection, "folder"),
+            ["ch/a.tex.1", "ch/c.msg.2", "ch/deep/b.tex.1", "streaming/ch/a.tex.1", "streaming/ch/deep/b.tex.1"]
+        );
+        let streamed = node("natives/STM/streaming/ch/a.tex.1");
+        assert_eq!(written(&[streamed], ExportLayout::Selection, "streamed"), ["a.tex.1", "streaming/a.tex.1"]);
+        assert_eq!(
+            written(&[streamed], ExportLayout::FullPath, "full"),
+            ["natives/STM/ch/a.tex.1", "natives/STM/streaming/ch/a.tex.1"]
+        );
+        // Nothing is left behind when both are picked, or a folder holding both.
+        let both = [node("natives/STM/ch/a.tex.1"), streamed];
+        assert!(archive.missing_parts(both).is_empty());
+        assert_eq!(written(&both, ExportLayout::Selection, "both"), ["a.tex.1", "streaming/a.tex.1"]);
+        assert!(archive.missing_parts([node("natives")]).is_empty());
     }
 
     #[test]

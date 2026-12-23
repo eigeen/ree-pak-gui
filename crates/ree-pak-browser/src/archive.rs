@@ -91,6 +91,8 @@ pub struct FileInfo {
     pub size: u64,
     /// For a directory, the files under it; for a file, 1.
     pub file_count: u64,
+    /// For a directory, the files and folders directly in it.
+    pub child_count: usize,
     /// The pak providing the file (index into [`Archive::paks`]).
     pub pak: Option<u32>,
     pub hash: Option<u64>,
@@ -232,11 +234,12 @@ impl Archive {
     pub fn info(&self, node: NodeId) -> Option<FileInfo> {
         let n = self.tree.node(node)?;
         Some(match n.kind {
-            NodeKind::Dir { file_count, size, .. } => FileInfo {
+            NodeKind::Dir { file_count, size, ref children } => FileInfo {
                 name: n.name.to_string(),
                 is_dir: true,
                 size,
                 file_count,
+                child_count: children.len(),
                 pak: None,
                 hash: None,
             },
@@ -245,6 +248,7 @@ impl Archive {
                 is_dir: false,
                 size,
                 file_count: 1,
+                child_count: 0,
                 pak: Some(slot.pak),
                 hash: Some(self.source.paks[slot.pak as usize].file.metadata().entries()[slot.entry as usize].hash()),
             },

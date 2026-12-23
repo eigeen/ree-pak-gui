@@ -15,7 +15,7 @@ import { Icon, Info, X, type IconNode } from "@/lib/ui/icons";
 import { Segmented } from "../ui/segmented";
 import { Sliders } from "../ui/glyphs";
 import { Group, Choice, Row } from "./parts";
-import { settings, updateSettings, type Appearance, type Language } from "./store";
+import { settings, updateSettings, type Appearance, type Language, type OtherPartsChoice } from "./store";
 import { checkForUpdates } from "../update";
 import { DIALOG, dialogShadow, VEIL } from "../ui/chrome";
 import { glides } from "../ui/motion";
@@ -89,6 +89,7 @@ function GeneralPane() {
   return (
     <>
       <DisplayGroup />
+      <ExportGroup />
       <DecoderGroup />
       <StorageGroup />
     </>
@@ -252,6 +253,25 @@ function AudioCacheRow() {
       </Button>
       <OpenFolder path={AudioCache.folder} />
     </Row>
+  );
+}
+
+function ExportGroup() {
+  return (
+    <Group title={t("settings.export")}>
+      <Row label={t("settings.otherParts")}>
+        <Choice<OtherPartsChoice>
+          label={t("settings.otherParts")}
+          value={settings().otherParts}
+          onChange={(otherParts) => updateSettings({ otherParts })}
+          options={[
+            { value: "ask", label: t("settings.otherPartsAsk") },
+            { value: "with", label: t("otherParts.with") },
+            { value: "without", label: t("otherParts.without") },
+          ]}
+        />
+      </Row>
+    </Group>
   );
 }
 

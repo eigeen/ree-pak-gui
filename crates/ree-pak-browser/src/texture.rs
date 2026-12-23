@@ -87,12 +87,7 @@ impl Archive {
 
     /// The same texture under `natives/<platform>/streaming/`, which holds its full-size mips.
     fn streamed_copy(&self, id: NodeId) -> Option<NodeId> {
-        let path = self.path(id);
-        let (platform, rest) = path.split_once('/').and_then(|(natives, rest)| {
-            let (platform, rest) = rest.split_once('/')?;
-            Some((format!("{natives}/{platform}"), rest))
-        })?;
-        self.resolve(&format!("{platform}/streaming/{rest}"))
+        self.streaming_folder(id).is_none().then(|| self.other_part(id))?
     }
 }
 

@@ -42,8 +42,6 @@ browser:
     kind: 类型
     size: 大小
     pak: 来源
-  kind:
-    folder: 文件夹
 export:
   preparing: 正在准备导出…
   running: "正在导出 %{done} / %{total} 个文件，%{size}"
@@ -63,6 +61,43 @@ export:
   ways: 导出方式
   reveal: 打开文件夹
   dismiss: 关闭
+categories:
+  title: 分类
+  characters: 角色
+  players: 玩家角色
+  fighters: 格斗家
+  avatars: 自建角色
+  npcs: NPC
+  enemies: 敌人
+  monsters: 怪物
+  largeMonsters: 大型怪物
+  smallMonsters: 小型怪物
+  endemicLife: 环境生物
+  animals: 动物
+  palico: 艾露猫
+  palamute: 牙猎犬
+  seikret: 鹭鹰龙
+  equipment: 装备
+  maleArmor: 男性防具
+  femaleArmor: 女性防具
+  accessories: 配饰
+  weapons: 武器
+  weaponsItems: 武器与道具
+  items: 道具
+  keyItems: 关键道具
+  props: 物件
+  stages: 场景
+  vfx: 特效
+bookmarks:
+  title: 书签
+  add: 添加书签
+  remove: 移除书签
+otherParts:
+  label: 导出对应文件
+  title: "另有 %{count} 个对应文件，共 %{size}"
+  remember: 不再询问
+  without: 仅导出所选
+  with: 一起导出
 conflicts:
   label: 同名文件
   title: "目标文件夹中已有 %{count} 个同名文件"
@@ -179,6 +214,9 @@ settings:
   appearanceDark: 深色
   language: 语言
   languageSystem: 跟随系统
+  export: 导出
+  otherParts: streaming 对应文件
+  otherPartsAsk: 每次询问
   version: 版本 %{version}
   homepage: 项目主页
   openHomepage: 打开
@@ -210,6 +248,7 @@ model:
   theme: "跟随主题"
   black: "黑色"
   white: "白色"
+  wireframe: "线框"
   grid: "地面网格"
   visibility: "网格显隐"
   show: "全部显示"

@@ -6,6 +6,7 @@ export type Appearance = "system" | "light" | "dark";
 /** `system` follows the user's language; the others are the app's `locales/`. */
 export type Language = "system" | "zh" | "en";
 
+export type OtherPartsChoice = "ask" | "with" | "without";
 export type ThumbnailSize = "small" | "medium" | "large";
 
 export interface Settings {
@@ -15,10 +16,22 @@ export interface Settings {
   sidebarWidth: number;
   inspectorWidth: number;
   thumbnails: ThumbnailSize;
+  /** Archive paths of folders, by the game folder's name. */
+  bookmarks: Record<string, string[]>;
+  /** What an export does about the files' other parts, plain or `streaming`, outside the selection. */
+  otherParts: OtherPartsChoice;
 }
 
 const KEY = "settings";
-const DEFAULTS: Settings = { appearance: "system", language: "system", sidebarWidth: 248, inspectorWidth: 400, thumbnails: "medium" };
+const DEFAULTS: Settings = {
+  appearance: "system",
+  language: "system",
+  sidebarWidth: 248,
+  inspectorWidth: 400,
+  thumbnails: "medium",
+  bookmarks: {},
+  otherParts: "ask",
+};
 
 const current = signal<Settings>(DEFAULTS);
 export const settings = () => current();

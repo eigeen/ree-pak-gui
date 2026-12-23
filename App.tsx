@@ -6,6 +6,7 @@ import { StorageLocation } from "ree-native";
 
 import { Browser } from "./src/browser/Browser";
 import { ConflictDialog } from "./src/browser/ConflictDialog";
+import { OtherPartsDialog } from "./src/browser/OtherPartsDialog";
 import { ExportToast } from "./src/browser/ExportToast";
 import { PackDialog } from "./src/pack/PackDialog";
 import { loadLists } from "./src/lists";
@@ -31,6 +32,7 @@ function App() {
     <View class="flex-1 bg-frame">
       <SettingsWindow />
       <PackDialog />
+      <OtherPartsDialog />
       <ConflictDialog />
       <If when={currentArchive()} else={<Welcome />}>
         <Browser />

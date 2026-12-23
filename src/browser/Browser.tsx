@@ -14,7 +14,8 @@ import { colors } from "@/lib/ui/theme";
 import { LogButton } from "../logs/LogPanel";
 import { openSettings } from "../settings/SettingsWindow";
 import { resizePane, settings, updateSettings, type ThumbnailSize } from "../settings/store";
-import { CaseSensitive, Download, LayoutGrid, List, Package, Regex, Sliders } from "../ui/glyphs";
+import { isBookmarked, toggleBookmark } from "../bookmarks";
+import { Bookmark, CaseSensitive, Download, LayoutGrid, List, Package, Regex, Sliders } from "../ui/glyphs";
 import { Controls, Paper, TopBar } from "../ui/chrome";
 import { Segmented } from "../ui/segmented";
 import { iconButton, ToolbarButton } from "../ui/toolbar";
@@ -58,7 +59,7 @@ import { loadListings } from "./listing";
 import { Places } from "./Places";
 import { ThumbnailGrid } from "./ThumbnailGrid";
 import { Viewer } from "./Viewer";
-import { archiveTitle, formatCount, isSingular } from "./format";
+import { archiveTitle, formatCount, itemCount } from "./format";
 
 /** Where the listing is, always in view: every folder from the archive down, each a press away (the middle ones
  * fold into a menu when the trail is long); a pak's files or a search name themselves. */
@@ -127,8 +128,25 @@ function Trail() {
         {separator()}
       </If>
       <Each of={tail()}>{(node) => step(node())}</Each>
-      <Text class="shrink px-1.5 text-[13px] font-semibold text-foreground line-clamp-1">{current()}</Text>
+      <Text class="max-w-56 shrink-0 px-1.5 text-[13px] font-semibold text-foreground line-clamp-1">{current()}</Text>
+      <If when={bookmarkable()}>{(node) => <BookmarkButton node={node()} />}</If>
     </View>
+  );
+}
+
+/** The folder on screen, unless it is the archive's own. */
+const bookmarkable = () => {
+  const folder = currentFolder();
+  return folder != null && folder !== currentArchive()?.root ? folder : null;
+};
+
+/** Keeps the folder on screen in the sidebar, or takes it out. */
+function BookmarkButton(props: { node: number }) {
+  const label = () => (isBookmarked(props.node) ? t("bookmarks.remove") : t("bookmarks.add"));
+  return (
+    <BaseButton accessibilityLabel={label()} tooltip={label()} onPress={() => toggleBookmark(props.node)} class={iconButton("sm")}>
+      <Icon icon={Bookmark} size={14} tint={(isBookmarked(props.node) ? token("accent-text") : colors.mutedForeground) as string} />
+    </BaseButton>
   );
 }
 
@@ -311,7 +329,7 @@ function StatusBar() {
   return (
     <View class="h-7 flex-row items-center gap-4 ps-4 pe-2">
       <Text class="text-xs text-subtle">
-        {isSingular(count()) ? t("browser.items.one") : t("browser.items.other", { count: formatCount(count()) })}
+        {itemCount(count())}
       </Text>
       <If when={selectionSize() > 0}>
         <Text class="text-xs text-subtle">{t("browser.selected", { count: formatCount(selectionSize()) })}</Text>
@@ -345,6 +363,10 @@ export function Browser() {
       "mod+a": selectAll,
       "mod+e": () => void exportSelection(),
       "mod+shift+e": () => void exportSelection("fullPath"),
+      "mod+d": () => {
+        const node = bookmarkable();
+        if (node != null) toggleBookmark(node);
+      },
       "mod+1": () => setView("list"),
       "mod+2": () => setView("grid"),
     },

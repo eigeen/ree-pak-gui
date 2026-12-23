@@ -13,8 +13,10 @@ const ALBEDO_TEXTURE_TYPES: &[&str] = &[
     "BaseDielectricMapBase",
     "BaseAlphaMap",
     "BaseShiftMap",
+    "AlbedoMap",
+    "BaseDielectricMapArray",
 ];
-const NORMAL_TEXTURE_TYPES: &[&str] = &["NormalRoughnessMap", "NormalRoughnessCavityMap"];
+const NORMAL_TEXTURE_TYPES: &[&str] = &["NormalRoughnessMap", "NormalRoughnessCavityMap", "NormalRoughnessOcclusionMap"];
 
 #[derive(Debug, Clone)]
 pub struct MdfFile {
@@ -73,24 +75,17 @@ impl MdfFile {
         })
     }
 
-    pub fn preview_materials_for(&self, material_names: &[String]) -> Vec<PreviewMaterial> {
-        material_names
-            .iter()
-            .map(|name| {
-                let material = self
-                    .materials
-                    .iter()
-                    .find(|material| material.name() == name);
-                PreviewMaterial {
-                    name: name.clone(),
-                    albedo_texture_path: material
-                        .and_then(|material| material.first_texture_path(ALBEDO_TEXTURE_TYPES))
-                        .or_else(|| material.and_then(MaterialData::fallback_albedo_path)),
-                    normal_texture_path: material
-                        .and_then(|material| material.first_texture_path(NORMAL_TEXTURE_TYPES)),
-                }
-            })
-            .collect()
+    /// The textures to show a material with, or `None` for a name this file does not define.
+    pub fn preview_material(&self, name: &str) -> Option<PreviewMaterial> {
+        let material = self.materials.iter().find(|material| material.name() == name)?;
+        Some(PreviewMaterial {
+            name: name.to_owned(),
+            albedo_texture_path: material
+                .first_texture_path(ALBEDO_TEXTURE_TYPES)
+                .or_else(|| material.fallback_albedo_path())
+                .or_else(|| material.plain_albedo_path()),
+            normal_texture_path: material.first_texture_path(NORMAL_TEXTURE_TYPES),
+        })
     }
 }
 
@@ -111,6 +106,16 @@ impl MaterialData {
             .find(|texture| {
                 texture_types.contains(&texture.texture_type.as_str())
                     && !is_null_texture_path(&texture.texture_path)
+            })
+            .map(|texture| texture.texture_path.clone())
+    }
+
+    /// A material without a picture of its own names one of the engine's plain textures.
+    fn plain_albedo_path(&self) -> Option<String> {
+        self.textures
+            .iter()
+            .find(|texture| {
+                ALBEDO_TEXTURE_TYPES.contains(&texture.texture_type.as_str()) && !texture.texture_path.is_empty()
             })
             .map(|texture| texture.texture_path.clone())
     }
@@ -250,16 +255,10 @@ mod tests {
                 .any(|tex| !tex.texture_path.is_empty())
         );
 
-        let material_names = mdf
-            .materials
-            .iter()
-            .map(|material| material.name().to_string())
-            .collect::<Vec<_>>();
-        let preview_materials = mdf.preview_materials_for(&material_names);
-        assert_eq!(preview_materials.len(), material_names.len());
         assert!(
-            preview_materials
+            mdf.materials
                 .iter()
+                .filter_map(|material| mdf.preview_material(material.name()))
                 .any(|material| material.albedo_texture_path.is_some())
         );
     }

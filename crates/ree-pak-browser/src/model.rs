@@ -1,6 +1,6 @@
 //! Resolve resources against the same pak as the mesh, then the newest available overlay.
 use crate::{Archive, ExportProgress, NodeId, output::check, tree::FileSlot};
-use ree_mesh::PreviewModel;
+use ree_mesh::{MdfFile, PreviewMaterial, PreviewModel};
 use rustc_hash::FxHashMap;
 use std::io::{self, Read};
 
@@ -66,20 +66,13 @@ impl Archive {
                 resources.bytes(Resource { node, slot, version })
             })
             .transpose()?;
-        let mdf = resources.find(base, ".mdf2.", true);
-        let material = mdf.map(|r| resources.bytes(r)).transpose()?;
         check(p)?;
-        let geometry = ree_mesh::parse(
-            &mesh,
-            version,
-            stream.as_deref(),
-            material.as_deref().zip(mdf.map(|m| m.version)),
-        )
-        .map_err(io::Error::other)?;
-        drop((mesh, stream, material));
+        let mut geometry = ree_mesh::parse(&mesh, version, stream.as_deref()).map_err(io::Error::other)?;
+        drop((mesh, stream));
         if geometry.meshes.is_empty() {
             return Err(io::Error::other("No preview geometry"));
         }
+        resources.fill_materials(base, &mut geometry.materials)?;
         let mut textures = vec![];
         let mut loaded = FxHashMap::default();
         let mut albedo = vec![];
@@ -134,6 +127,15 @@ fn streamed(path: &str) -> Option<String> {
     }
     Some(format!("natives/{platform}/streaming/{name}"))
 }
+/// Orders material files for a mesh, nearest first: its own name, the engine's usual endings, then the longest
+/// shared start.
+fn nearness(mesh: &str, material: &str) -> (usize, usize) {
+    let exact = ["", "_mat", "_00", "_a"]
+        .iter()
+        .position(|end| material.strip_prefix(mesh) == Some(end));
+    let shared = mesh.bytes().zip(material.bytes()).take_while(|(a, b)| a == b).count();
+    (exact.unwrap_or(4), usize::MAX - shared)
+}
 struct Resources<'a> {
     a: &'a Archive,
     p: &'a ExportProgress,
@@ -160,11 +162,51 @@ impl Resources<'_> {
         }
         Ok(data)
     }
-    fn find(&mut self, path: &str, kind: &str, prefix: bool) -> Option<Resource> {
+    /// Takes each material from the material file nearest to the mesh by name that defines it: variants of
+    /// one item share a folder, and often their materials' names.
+    fn fill_materials(&mut self, mesh: &str, materials: &mut [PreviewMaterial]) -> io::Result<()> {
+        let (dir, stem) = mesh.rsplit_once('/').unwrap_or(("", mesh));
+        let mut names: Vec<_> = self
+            .folder(dir)
+            .keys()
+            .filter_map(|name| name.strip_suffix(".mdf2.").map(str::to_owned))
+            .collect();
+        names.sort_by_cached_key(|name| (nearness(stem, name), name.clone()));
+        let mut missing: Vec<_> = materials.iter_mut().collect();
+        for name in names {
+            if missing.is_empty() {
+                break;
+            }
+            let Some(file) = self.find(&format!("{dir}/{name}"), ".mdf2.") else {
+                continue;
+            };
+            let Ok(mdf) = MdfFile::read_bytes(&self.bytes(file)?, file.version) else {
+                continue;
+            };
+            missing.retain_mut(|material| match mdf.preview_material(&material.name) {
+                Some(found) => {
+                    **material = found;
+                    false
+                }
+                None => true,
+            });
+        }
+        Ok(())
+    }
+    fn find(&mut self, path: &str, kind: &str) -> Option<Resource> {
         let (dir, stem) = path.rsplit_once('/').unwrap_or(("", path));
+        let preferred = self.preferred;
+        self.folder(dir)
+            .get(&format!("{stem}{kind}"))?
+            .iter()
+            .max_by_key(|r| (r.slot.pak == preferred, r.slot.pak, r.version, r.node))
+            .copied()
+    }
+    /// The folder's textures and material files, by name up to the version.
+    fn folder(&mut self, dir: &str) -> &FxHashMap<String, Vec<Resource>> {
         let a = self.a;
         let preferred = self.preferred;
-        let names = self.dirs.entry(dir.to_owned()).or_insert_with(|| {
+        self.dirs.entry(dir.to_owned()).or_insert_with(|| {
             let mut map = FxHashMap::default();
             if let Some(folder) = a.resolve(dir) {
                 for &node in a.tree().children(folder) {
@@ -184,18 +226,7 @@ impl Resources<'_> {
                 }
             }
             map
-        });
-        let rank = |r: &&Resource| (r.slot.pak == preferred, r.slot.pak, r.version, r.node);
-        if prefix {
-            names
-                .iter()
-                .filter(|(k, _)| k.starts_with(stem) && k.ends_with(kind))
-                .flat_map(|(_, v)| v)
-                .max_by_key(rank)
-                .copied()
-        } else {
-            names.get(&format!("{stem}{kind}"))?.iter().max_by_key(rank).copied()
-        }
+        })
     }
     fn texture(&mut self, mesh: &str, name: &str, high: bool) -> Option<Resource> {
         let name = name
@@ -219,7 +250,7 @@ impl Resources<'_> {
         paths
             .iter()
             .chain(&streaming)
-            .find_map(|p| self.find(p, ".tex.", false))
+            .find_map(|p| self.find(p, ".tex."))
     }
     fn decode(&self, r: Resource, high: bool) -> io::Result<Image> {
         let path = self.a.path(r.node);

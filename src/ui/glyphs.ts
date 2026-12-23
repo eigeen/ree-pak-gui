@@ -1,6 +1,8 @@
 // Lucide icons the component library lacks, as nodes its `Icon` and buttons draw like their own.
 import type { IconNode } from "@/lib/ui/icons";
 
+export const Bookmark: IconNode = [["path", { d: "m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z" }]];
+
 export const Download: IconNode = [
   ["path", { d: "M12 15V3" }],
   ["path", { d: "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" }],

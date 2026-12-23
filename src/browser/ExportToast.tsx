@@ -24,8 +24,8 @@ const settled = (summary: ExportSummary) => summary.failedCount === 0 && !summar
 export function ExportToast() {
   const visible = () => {
     const phase = currentExport()?.phase;
-    // Behind the conflict dialog it steps aside: nothing is being written yet.
-    return phase != null && phase !== "choosing" && phase !== "conflicts";
+    // Behind an export's dialogs it steps aside: nothing is being written yet.
+    return phase != null && phase !== "choosing" && phase !== "otherParts" && phase !== "conflicts";
   };
   // The state on screen, kept while the capsule leaves.
   const shown = signal<ExportState | null>(null);

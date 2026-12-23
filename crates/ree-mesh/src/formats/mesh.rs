@@ -6,13 +6,12 @@ use crate::{
 };
 
 // Match the original renderer's standalone "outline" token on mesh and material names.
-fn is_outline(name: &str) -> bool {
+pub(super) fn is_outline(name: &str) -> bool {
     name.split(['_', '-', '.', ' '])
         .any(|token| token.eq_ignore_ascii_case("outline"))
 }
 
 const MESH_MAGIC: u32 = 0x4853_454d;
-const MPLY_MAGIC: u32 = 0x594c_504d;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum MeshSerializerVersion {
@@ -29,6 +28,7 @@ pub enum MeshSerializerVersion {
     MhWilds,
     Pragmata,
     Re9,
+    Dd2Late,
 }
 
 impl MeshSerializerVersion {
@@ -43,17 +43,17 @@ impl MeshSerializerVersion {
             (220705151, 230110883) => Self::Sf6,
             (230517984, 231011879) => Self::Dd2Old,
             (230517984, 240423143) => Self::Dd2,
-            (230727984, 240306278) => Self::Dd2Old,
+            (230727984, 240306278) => Self::Dd2,
             (240704828, 240827123) => Self::Onimusha,
             (240704828, 241111606) => Self::MhWilds,
             (250203152, 250604100) => Self::Pragmata,
             (250707828, 250925211 | 251121828) => Self::Pragmata,
             (250904410, 250925211) => Self::Re9,
-            _ if file_version == 250604100 => Self::Pragmata,
+            (251205828, 260421070) => Self::Dd2Late,
             _ if file_version == 241111606 => Self::MhWilds,
             _ if file_version == 250925211 => Self::Re9,
-            // Unknown modern versions use the common header without the extra Wilds field.
-            _ => Self::Onimusha,
+            // A game not listed here is most likely newer than those that are.
+            _ => Self::Pragmata,
         }
     }
 }
@@ -90,11 +90,6 @@ impl MeshHeader {
 
     fn read(reader: &mut Reader<'_>, file_version: u32) -> ParseResult<Self> {
         let magic = reader.read_u32()?;
-        if magic == MPLY_MAGIC {
-            return Err(ParseError::Unsupported(
-                "MPLY meshlet meshes are detected but not converted yet",
-            ));
-        }
         if magic != MESH_MAGIC {
             return Err(ParseError::InvalidMagic {
                 expected: "MESH",
@@ -112,14 +107,10 @@ impl MeshHeader {
             let name_count = reader.read_u16()?;
             let flags = reader.read_u16()?;
             reader.read_u16()?;
-            // Wilds stores the name count at 0x14 and starts its offset table at 0x30.
             let _wilds_unkn2 = reader.read_i32()?;
             let _wilds_unkn3 = reader.read_i32()?;
             let _wilds_unkn4 = reader.read_i32()?;
             let _wilds_unkn5 = reader.read_i16()?;
-            if serializer_version == MeshSerializerVersion::MhWilds {
-                reader.read_u64()?;
-            }
             let vertices_offset = reader.read_u64()?;
             let lods_offset = reader.read_u64()?;
             let shadow_lods_offset = reader.read_u64()?;
@@ -993,16 +984,21 @@ fn read_buffer_headers(reader: &mut Reader<'_>, count: usize) -> ParseResult<Vec
         .collect()
 }
 
-fn read_half2(reader: &mut Reader<'_>) -> ParseResult<[f32; 2]> {
+pub(super) fn read_half2(reader: &mut Reader<'_>) -> ParseResult<[f32; 2]> {
     Ok([f16_to_f32(reader.read_u16()?), f16_to_f32(reader.read_u16()?)])
 }
 
 fn read_quantized_normal(reader: &mut Reader<'_>) -> ParseResult<[f32; 3]> {
+    let normal = dequantize_normal(reader)?;
+    reader.skip(4)?;
+    Ok(normal)
+}
+
+pub(super) fn dequantize_normal(reader: &mut Reader<'_>) -> ParseResult<[f32; 3]> {
     let x = reader.read_i8()?;
     let y = reader.read_i8()?;
     let z = reader.read_i8()?;
     let _w = reader.read_i8()?;
-    reader.skip(4)?;
     Ok([
         (((x as i32) << 1) + 1) as f32 / 255.0,
         (((y as i32) << 1) + 1) as f32 / 255.0,

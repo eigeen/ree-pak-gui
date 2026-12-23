@@ -112,6 +112,8 @@ pub struct Row {
     pub size: f64,
     /// For a folder, the files under it.
     pub file_count: f64,
+    /// For a folder, the files and folders directly in it.
+    pub child_count: u32,
     /// The file name of the pak providing a file, empty for folders.
     pub pak: String,
     /// The containing archive path for flat lists; empty for folder lists.
@@ -632,6 +634,14 @@ pub struct ExportSummary {
     pub dest: String,
 }
 
+/// The other part of a file being exported.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct OtherPart {
+    /// Inside the game.
+    pub path: String,
+    pub size: f64,
+}
+
 /// Files being written out of the archive, off the UI thread.
 #[class]
 pub struct Export {
@@ -650,6 +660,34 @@ const PROGRESS_INTERVAL: Duration = Duration::from_millis(150);
 
 #[class]
 impl Export {
+    /// The files' parts that would be left behind, kept at their other path, plain or `streaming`. None for textures
+    /// written as images, which are put together from both.
+    pub async fn other_parts(this: Instance<Self>) -> Result<Vec<OtherPart>, String> {
+        let (archive, nodes, selection, format) = this
+            .with(|export| {
+                let selection = export.selection.clone()?;
+                Some((Arc::clone(&export.archive), Arc::clone(&export.nodes), selection, export.options.format))
+            })
+            .ok_or("This export has already started")?;
+        if format != browser::ExportFormat::Raw {
+            return Ok(Vec::new());
+        }
+        blocking(move || {
+            archive
+                .missing_parts(selection.iter().map(|index| nodes[index]))
+                .into_iter()
+                .filter_map(|node| Some(OtherPart { path: archive.path(node), size: archive.info(node)?.size as f64 }))
+                .collect()
+        })
+        .await
+        .map_err(|error| error.to_string())
+    }
+
+    /// Writes the other parts too.
+    pub fn include_other_parts(&mut self) {
+        self.options.other_parts = true;
+    }
+
     /// Looks for files at `dest` that the export would replace; resolves to how many, read with `conflicts`, or to
     /// null once `cancel` stops it.
     pub async fn scan(this: Instance<Self>, dest: String) -> Result<Option<f64>, String> {
@@ -771,6 +809,7 @@ fn row(archive: &browser::Archive, node: u32, flat: bool) -> Option<Row> {
         kind,
         size: info.size as f64,
         file_count: info.file_count as f64,
+        child_count: info.child_count as u32,
         pak,
         folder,
         depth: 0,

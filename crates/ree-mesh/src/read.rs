@@ -48,6 +48,16 @@ impl<'a> Reader<'a> {
         Ok(())
     }
 
+    /// Moves to the next multiple of `size`, counted from the reader's start.
+    pub fn align(&mut self, size: usize) -> ParseResult<()> {
+        self.skip(self.pos.next_multiple_of(size) - self.pos)
+    }
+
+    /// A reader whose offsets start at `offset`.
+    pub fn tail(&self, offset: u64) -> ParseResult<Self> {
+        Ok(Self::new(&self.data[self.fork_at(offset)?.pos..]))
+    }
+
     pub fn skip(&mut self, bytes: usize) -> ParseResult<()> {
         self.read_bytes(bytes).map(|_| ())
     }

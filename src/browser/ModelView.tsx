@@ -16,9 +16,9 @@ import { closeViewer, currentArchive, viewerState, viewSelected } from "../store
 import { formatCount, unreadableReason } from "./format";
 
 const ModelScene = gpuView<
-  { model: number; hidden: number[]; grid: boolean; background: string; yaw: number; pitch: number; distance: number },
+  { model: number; hidden: number[]; wireframe: boolean; grid: boolean; background: string; yaw: number; pitch: number; distance: number },
   { load: { model: number; bounds: Bounds }; error: { model: number; reason: string } }
->("ree/model", { props: ["model", "hidden", "grid", "background", "yaw", "pitch", "distance"], events: ["load", "error"] });
+>("ree/model", { props: ["model", "hidden", "wireframe", "grid", "background", "yaw", "pitch", "distance"], events: ["load", "error"] });
 
 const START = { yaw: -0.6, pitch: 0.35, zoom: 3 };
 const TURN = 0.01;
@@ -36,6 +36,7 @@ export interface ModelSession {
   quality: Signal<Resolution>;
   background: Signal<Background>;
   grid: Signal<boolean>;
+  wireframe: Signal<boolean>;
   hidden: Signal<Set<number>>;
   camera: Signal<Camera>;
   renderError: Signal<number | null>;
@@ -48,6 +49,7 @@ export function ModelView(props: { archive: Archive; node: number }) {
   const quality = signal<Resolution>("standard");
   const background = signal<Background>("theme");
   const grid = signal(false);
+  const wireframe = signal(false);
   const hidden = signal(new Set<number>());
   const camera = signal<Camera>(START);
   const renderError = signal<number | null>(null);
@@ -78,6 +80,7 @@ export function ModelView(props: { archive: Archive; node: number }) {
     quality,
     background,
     grid,
+    wireframe,
     hidden,
     camera,
     renderError,
@@ -160,6 +163,7 @@ function ModelBar(props: { session: ModelSession }) {
             {(color) => <MenuRadioItem checked={s().background() === color()} closeOnSelect={false} onSelect={() => s().background.set(color())}>{t(`model.${color()}`)}</MenuRadioItem>}
           </Each>
           <MenuSeparator />
+          <MenuCheckboxItem checked={s().wireframe()} closeOnSelect={false} onSelect={() => s().wireframe.set(!s().wireframe())}>{t("model.wireframe")}</MenuCheckboxItem>
           <MenuCheckboxItem checked={s().grid()} closeOnSelect={false} onSelect={() => s().grid.set(!s().grid())}>{t("model.grid")}</MenuCheckboxItem>
         </MenuContent>
       </Menu>
@@ -185,6 +189,7 @@ function ModelCanvas(props: { session: ModelSession; class: string; onDoublePres
           class={props.class}
           model={m().key}
           hidden={[...s().hidden()]}
+          wireframe={s().wireframe()}
           grid={s().grid()}
           background={s().background() === "theme" ? token("background") as string : s().background() === "black" ? "#000000" : "#ffffff"}
           yaw={s().camera().yaw}

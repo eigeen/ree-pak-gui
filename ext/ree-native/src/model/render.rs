@@ -1,4 +1,4 @@
-//! gpuView("ree/model"): model key, hidden indices, #rrggbb[aa], yaw, pitch, distance.
+//! gpuView("ree/model"): model key, hidden indices, wireframe, #rrggbb[aa], yaw, pitch, distance.
 //! Emits load { model, bounds } on upload and error { model, reason } on failure.
 use super::{Scene, bounds, registry};
 use nsh_gpu::{
@@ -7,6 +7,7 @@ use nsh_gpu::{
 };
 use serde_json::{Value, json};
 use std::{
+    borrow::Cow,
     collections::{HashMap, HashSet},
     sync::{Arc, Mutex, OnceLock},
 };
@@ -54,6 +55,14 @@ fn project(pos:vec3f)->vec4f {
     let light = 0.35 + 0.65 * max(dot(n,normalize(vec3f(0.45,0.75,0.35))),0.0);
     return vec4f(textureSample(albedo,filtering,in.uv).rgb*light,1.0);
 }
+// Drawn a little nearer than the faces, so the lines of the ones in front lie on them.
+@vertex fn wire_vertex(@location(0) pos: vec3f) -> @builtin(position) vec4f {
+    let clip = project(pos);
+    return vec4f(clip.xy, clip.z - clip.w * camera.projection.w / (camera.projection.w - camera.projection.z) * 0.002, clip.w);
+}
+@fragment fn wire_color() -> @location(0) vec4f {
+    return vec4f(0.6,0.66,1.0,0.45);
+}
 @fragment fn outline(in: Vertex) -> @location(0) vec4f {
     return vec4f(0.055,0.05,0.047,1.0);
 }
@@ -63,6 +72,8 @@ const DEPTH: w::TextureFormat = w::TextureFormat::Depth32Float;
 struct Draw {
     vertices: w::Buffer,
     indices: w::Buffer,
+    /// The triangles' sides, two indices each: twice `count`.
+    sides: w::Buffer,
     count: u32,
     material: usize,
     outline: bool,
@@ -97,6 +108,7 @@ struct View {
     body: w::RenderPipeline,
     outline: w::RenderPipeline,
     grid: w::RenderPipeline,
+    wire: w::RenderPipeline,
     camera: w::Buffer,
     images: Vec<w::BindGroup>,
 }
@@ -106,8 +118,9 @@ enum Layer {
     Body,
     Outline,
     Grid,
+    Wire,
 }
-const LAYERS: [Layer; 3] = [Layer::Body, Layer::Outline, Layer::Grid];
+const LAYERS: [Layer; 4] = [Layer::Body, Layer::Outline, Layer::Grid, Layer::Wire];
 fn pipeline(
     device: &w::Device,
     format: w::TextureFormat,
@@ -115,6 +128,7 @@ fn pipeline(
     layer: Layer,
 ) -> w::RenderPipeline {
     let grid = layer == Layer::Grid;
+    let lines = grid || layer == Layer::Wire;
     let module = device.create_shader_module(w::ShaderModuleDescriptor {
         label: Some("REE mesh"),
         source: w::ShaderSource::Wgsl(SHADER.into()),
@@ -130,7 +144,11 @@ fn pipeline(
         layout: Some(layout),
         vertex: w::VertexState {
             module: &module,
-            entry_point: Some(if grid { "grid_vertex" } else { "vertex" }),
+            entry_point: Some(match layer {
+                Layer::Grid => "grid_vertex",
+                Layer::Wire => "wire_vertex",
+                Layer::Body | Layer::Outline => "vertex",
+            }),
             compilation_options: Default::default(),
             buffers: if grid { &[] } else { &buffers },
         },
@@ -139,17 +157,18 @@ fn pipeline(
             entry_point: Some(match layer {
                 Layer::Grid => "grid_color",
                 Layer::Outline => "outline",
+                Layer::Wire => "wire_color",
                 Layer::Body => "fragment",
             }),
             compilation_options: Default::default(),
             targets: &[Some(w::ColorTargetState {
                 format,
-                blend: grid.then_some(w::BlendState::ALPHA_BLENDING),
+                blend: lines.then_some(w::BlendState::ALPHA_BLENDING),
                 write_mask: w::ColorWrites::ALL,
             })],
         }),
         primitive: w::PrimitiveState {
-            topology: if grid {
+            topology: if lines {
                 w::PrimitiveTopology::LineList
             } else {
                 w::PrimitiveTopology::TriangleList
@@ -172,6 +191,7 @@ fn surface(
     device: &w::Device,
     width: u32,
     height: u32,
+    mips: u32,
     format: w::TextureFormat,
     usage: w::TextureUsages,
 ) -> w::Texture {
@@ -182,13 +202,29 @@ fn surface(
             height,
             depth_or_array_layers: 1,
         },
-        mip_level_count: 1,
+        mip_level_count: mips,
         sample_count: 1,
         dimension: w::TextureDimension::D2,
         format,
         usage,
         view_formats: &[],
     })
+}
+/// The image at half its size, each pixel the average of the four it covers; a side of 1 stays 1.
+/// Alpha is averaged like the colors: in these textures it is material data, not coverage.
+fn next_mip(rgba: &[u8], width: u32, height: u32) -> Vec<u8> {
+    let [width, height] = [width as usize, height as usize];
+    let pixel = |x: usize, y: usize, c: usize| u32::from(rgba[(y.min(height - 1) * width + x.min(width - 1)) * 4 + c]);
+    let mut out = Vec::with_capacity((width / 2).max(1) * (height / 2).max(1) * 4);
+    for y in (0..(height / 2).max(1)).map(|y| y * 2) {
+        for x in (0..(width / 2).max(1)).map(|x| x * 2) {
+            for c in 0..4 {
+                let sum = pixel(x, y, c) + pixel(x + 1, y, c) + pixel(x, y + 1, c) + pixel(x + 1, y + 1, c);
+                out.push(((sum + 2) / 4) as u8);
+            }
+        }
+    }
+    out
 }
 // FNV-1a on UTF-16 code units, then HSL(hue, 0.45, 0.62) as in the WebGL preview.
 fn material_color(name: &str) -> [u8; 4] {
@@ -246,6 +282,7 @@ impl View {
             address_mode_u: w::AddressMode::Repeat,
             address_mode_v: w::AddressMode::Repeat,
             min_filter: w::FilterMode::Linear,
+            mipmap_filter: w::MipmapFilterMode::Linear,
             mag_filter: w::FilterMode::Linear,
             ..Default::default()
         });
@@ -279,7 +316,7 @@ impl View {
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        let [body, outline, grid] = LAYERS.map(|o| pipeline(device, format, &layout, o));
+        let [body, outline, grid, wire] = LAYERS.map(|o| pipeline(device, format, &layout, o));
         Self {
             gpu,
             format,
@@ -287,6 +324,7 @@ impl View {
             body,
             outline,
             grid,
+            wire,
             camera,
             images,
         }
@@ -300,19 +338,32 @@ impl Uploaded {
                 device,
                 width,
                 height,
+                width.max(height).ilog2() + 1,
                 w::TextureFormat::Rgba8Unorm,
                 w::TextureUsages::COPY_DST | w::TextureUsages::TEXTURE_BINDING,
             );
-            queue.write_texture(
-                tex.as_image_copy(),
-                rgba,
-                w::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(width * 4),
-                    rows_per_image: None,
-                },
-                tex.size(),
-            );
+            // Each level halves the one before, so a texture seen from afar does not turn to noise.
+            let mut level = Cow::Borrowed(rgba);
+            for mip in 0..tex.mip_level_count() {
+                let size = tex.size().mip_level_size(mip, w::TextureDimension::D2);
+                if mip > 0 {
+                    let before = tex.size().mip_level_size(mip - 1, w::TextureDimension::D2);
+                    level = Cow::Owned(next_mip(&level, before.width, before.height));
+                }
+                queue.write_texture(
+                    w::TexelCopyTextureInfo {
+                        mip_level: mip,
+                        ..tex.as_image_copy()
+                    },
+                    &level,
+                    w::TexelCopyBufferLayout {
+                        offset: 0,
+                        bytes_per_row: Some(size.width * 4),
+                        rows_per_image: None,
+                    },
+                    size,
+                );
+            }
             tex.create_view(&Default::default())
         };
         let mut images = vec![];
@@ -346,7 +397,10 @@ impl Uploaded {
                 let [u, v] = mesh.uvs.get(i).copied().unwrap_or_default();
                 vertices.push([x, y, z, nx, ny, nz, u, v]);
             }
+            let sides: Vec<[u32; 6]> =
+                mesh.indices.as_chunks::<3>().0.iter().map(|&[a, b, c]| [a, b, b, c, c, a]).collect();
             draws.push(Draw {
+                sides: buffer(bytemuck::cast_slice(&sides), w::BufferUsages::INDEX),
                 vertices: buffer(bytemuck::cast_slice(&vertices), w::BufferUsages::VERTEX),
                 indices: buffer(bytemuck::cast_slice(&mesh.indices), w::BufferUsages::INDEX),
                 count: mesh.indices.len() as u32,
@@ -384,6 +438,7 @@ pub(crate) struct Renderer {
     hidden: HashSet<u32>,
     background: w::Color,
     grid: bool,
+    wireframe: bool,
     yaw: f32,
     pitch: f32,
     distance: f32,
@@ -423,6 +478,7 @@ impl GpuRenderer for Renderer {
                 }
             }
             "grid" => self.grid = v.as_bool().unwrap_or(false),
+            "wireframe" => self.wireframe = v.as_bool().unwrap_or(false),
             "hidden" => {
                 self.hidden = v
                     .as_array()
@@ -475,13 +531,14 @@ impl GpuRenderer for Renderer {
             && view.format != f.format()
         {
             view.format = f.format();
-            [view.body, view.outline, view.grid] = LAYERS.map(|o| pipeline(f.device(), view.format, &view.layout, o));
+            [view.body, view.outline, view.grid, view.wire] =
+                LAYERS.map(|o| pipeline(f.device(), view.format, &view.layout, o));
         }
         if self.depth.as_ref().is_none_or(|(x, y, _)| (*x, *y) != (width, height)) {
             self.depth = Some((
                 width,
                 height,
-                surface(f.device(), width, height, DEPTH, w::TextureUsages::RENDER_ATTACHMENT)
+                surface(f.device(), width, height, 1, DEPTH, w::TextureUsages::RENDER_ATTACHMENT)
                     .create_view(&Default::default()),
             ));
         }
@@ -533,16 +590,18 @@ impl GpuRenderer for Renderer {
                 pass.set_bind_group(0, group, &[]);
                 pass.draw(0..84, 0..1);
             }
-            for (outline, pipeline) in [(true, &m.outline), (false, &m.body)] {
+            let wire = self.wireframe.then_some((false, &m.wire, true));
+            for (outline, pipeline, lines) in [(true, &m.outline, false), (false, &m.body, false)].into_iter().chain(wire) {
                 pass.set_pipeline(pipeline);
                 for (i, d) in m.gpu.draws.iter().enumerate() {
-                    if d.outline != outline || d.count == 0 || self.hidden.contains(&(i as u32)) {
+                    if d.outline != outline || d.count < 3 || self.hidden.contains(&(i as u32)) {
                         continue;
                     }
                     pass.set_bind_group(0, &m.images[d.material], &[]);
                     pass.set_vertex_buffer(0, d.vertices.slice(..));
-                    pass.set_index_buffer(d.indices.slice(..), w::IndexFormat::Uint32);
-                    pass.draw_indexed(0..d.count, 0, 0..1);
+                    let (indices, count) = if lines { (&d.sides, d.count / 3 * 6) } else { (&d.indices, d.count) };
+                    pass.set_index_buffer(indices.slice(..), w::IndexFormat::Uint32);
+                    pass.draw_indexed(0..count, 0, 0..1);
                 }
             }
         }
@@ -578,7 +637,7 @@ pub(super) fn thumbnail(scene: &Scene, size: u32) -> Result<Vec<u8>, String> {
     let gpu = Arc::new(Uploaded::new(device, queue, scene)?);
     let mut renderer = Renderer { model: Some(View::new(device, format, gpu)), yaw: -0.6, pitch: 0.35, ..Default::default() };
     let usage = w::TextureUsages::RENDER_ATTACHMENT | w::TextureUsages::COPY_SRC;
-    let texture = surface(device, drawn, drawn, format, usage);
+    let texture = surface(device, drawn, drawn, 1, format, usage);
     let target = texture.create_view(&Default::default());
     let mut encoder = device.create_command_encoder(&Default::default());
     renderer.render(&mut GpuFrame::new(nsh_gpu::GpuFrameParts::new(
@@ -672,7 +731,8 @@ fn offscreen_pipeline() {
     for format in [w::TextureFormat::Rgba8Unorm, w::TextureFormat::Bgra8Unorm] {
         for size in [64, 96] {
             renderer.set_prop("grid", Some(&json!(size == 96)));
-            let target = surface(&device, size, 64, format, w::TextureUsages::RENDER_ATTACHMENT)
+            renderer.set_prop("wireframe", Some(&json!(size == 96)));
+            let target = surface(&device, size, 64, 1, format, w::TextureUsages::RENDER_ATTACHMENT)
                 .create_view(&Default::default());
             let mut encoder = device.create_command_encoder(&Default::default());
             let mut events = vec![];
