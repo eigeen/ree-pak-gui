@@ -1,8 +1,10 @@
 use std::path::Path;
 
 use crate::{
-    preview::{PreviewBounds, PreviewMaterial, PreviewModel, PreviewSubmesh},
+    Detail,
+    preview::{PreviewBounds, PreviewMaterial, PreviewModel, PreviewSubmesh, Skin},
     read::{ParseError, ParseResult, Reader, f16_to_f32, file_version_from_path, read_file},
+    skeleton::{Skeleton, bones_per_weight, read_weights},
 };
 
 // Match the original renderer's standalone "outline" token on mesh and material names.
@@ -266,6 +268,7 @@ pub struct MeshFile {
     pub streaming_buffers: Vec<Option<MeshBuffer>>,
     pub streaming_info: Option<MeshStreamingInfo>,
     pub mesh_data: Option<MeshData>,
+    skeleton: Skeleton,
 }
 
 impl MeshFile {
@@ -276,13 +279,14 @@ impl MeshFile {
     }
 
     pub fn read_bytes(data: &[u8], file_version: u32) -> ParseResult<Self> {
-        Self::read_bytes_with_streaming(data, file_version, None)
+        Self::read_bytes_with_streaming(data, file_version, None, Detail::Preview)
     }
 
     pub fn read_bytes_with_streaming(
         data: &[u8],
         file_version: u32,
         streaming_data: Option<&[u8]>,
+        detail: Detail,
     ) -> ParseResult<Self> {
         let mut reader = Reader::new(data);
         let header = MeshHeader::read(&mut reader, file_version)?;
@@ -333,6 +337,8 @@ impl MeshFile {
                 mesh_data.as_ref().is_some_and(|data| data.integer_faces),
                 header.shadow_lods_offset > 0,
                 header.occluder_mesh_offset > 0,
+                detail,
+                header.serializer_version,
             )?;
         }
         if let Some(streaming_data) = streaming_data {
@@ -343,11 +349,15 @@ impl MeshFile {
                     mesh_data.as_ref().is_some_and(|data| data.integer_faces),
                     header.shadow_lods_offset > 0,
                     header.occluder_mesh_offset > 0,
+                    detail,
+                    header.serializer_version,
                 )?;
             }
         }
 
         let strings = read_strings(&reader, header.name_offsets_offset, header.name_count)?;
+        let skeleton = Skeleton::read(&reader, header.bones_offset, header.bone_indices_offset, &strings);
+        let skeleton = if detail == Detail::Full { skeleton? } else { skeleton.unwrap_or_default() };
         let material_names = if header.material_indices_offset > 0 {
             let mut mat_reader = reader.fork_at(header.material_indices_offset)?;
             let mat_count = mesh_data.as_ref().map(|data| data.material_count).unwrap_or_default();
@@ -368,6 +378,7 @@ impl MeshFile {
             streaming_buffers,
             streaming_info,
             mesh_data,
+            skeleton,
         })
     }
 
@@ -394,13 +405,15 @@ impl MeshFile {
                         } else {
                             "missing required streaming mesh buffer"
                         }))?;
-                meshes.push(buffer.preview_submesh(
+                let mut mesh = buffer.preview_submesh(
                     submesh,
                     mesh_data.integer_faces,
                     group.group_id,
                     submesh_index,
                     self.material_names.get(usize::from(submesh.material_index)),
-                )?);
+                )?;
+                self.skeleton.resolve(&mut mesh.skin)?;
+                meshes.push(mesh);
             }
         }
 
@@ -409,14 +422,14 @@ impl MeshFile {
             .iter()
             .map(|name| PreviewMaterial {
                 name: name.clone(),
-                albedo_texture_path: None,
-                normal_texture_path: None,
+                ..Default::default()
             })
             .collect();
 
         Ok(PreviewModel {
             meshes,
             materials,
+            bones: self.skeleton.bones.clone(),
             bounds: PreviewBounds {
                 min: [
                     mesh_data.bounding_box_min[0],
@@ -496,6 +509,12 @@ pub struct MeshBuffer {
     pub positions: Vec<[f32; 3]>,
     pub normals: Vec<[f32; 3]>,
     pub uv0: Vec<[f32; 2]>,
+    /// Only with [`Detail::Full`], as are the next four.
+    pub tangents: Vec<[f32; 4]>,
+    pub more_uvs: Vec<Vec<[f32; 2]>>,
+    pub colors: Vec<[u8; 4]>,
+    /// The weights, and more of them when a vertex has too many for one element.
+    skins: Vec<Skin>,
     pub faces: Option<Vec<u16>>,
     pub integer_faces: Option<Vec<u32>>,
 }
@@ -584,6 +603,10 @@ impl MeshBuffer {
             positions: Vec::new(),
             normals: Vec::new(),
             uv0: Vec::new(),
+            tangents: Vec::new(),
+            more_uvs: Vec::new(),
+            colors: Vec::new(),
+            skins: Vec::new(),
             faces: None,
             integer_faces: None,
         })
@@ -595,6 +618,8 @@ impl MeshBuffer {
         integer_faces: bool,
         has_shadow: bool,
         has_occlusion: bool,
+        detail: Detail,
+        version: MeshSerializerVersion,
     ) -> ParseResult<()> {
         let vertex_count = self.vertex_count_from_headers(&self.headers)?;
         for header in &self.headers {
@@ -606,19 +631,34 @@ impl MeshBuffer {
                         .collect::<ParseResult<_>>()?;
                 }
                 VertexBufferType::NormalsTangents => {
-                    self.normals = (0..vertex_count)
-                        .map(|_| read_quantized_normal(&mut reader))
-                        .collect::<ParseResult<_>>()?;
+                    self.normals.reserve_exact(vertex_count);
+                    for _ in 0..vertex_count {
+                        self.normals.push(dequantize_normal(&mut reader)?);
+                        match detail {
+                            Detail::Preview => reader.skip(4)?,
+                            Detail::Full => self.tangents.push(read_tangent(&mut reader)?),
+                        }
+                    }
                 }
                 VertexBufferType::Uv0 => {
                     self.uv0 = (0..vertex_count)
                         .map(|_| read_half2(&mut reader))
                         .collect::<ParseResult<_>>()?;
                 }
-                _ => {
-                    let bytes = usize::from(header.size) * vertex_count;
-                    reader.skip(bytes)?;
+                VertexBufferType::Uv1 | VertexBufferType::Uv2 if detail == Detail::Full => {
+                    self.more_uvs.push((0..vertex_count).map(|_| read_half2(&mut reader)).collect::<ParseResult<_>>()?);
                 }
+                VertexBufferType::Colors if detail == Detail::Full => {
+                    self.colors = (0..vertex_count).map(|_| read_color(&mut reader)).collect::<ParseResult<_>>()?;
+                }
+                VertexBufferType::BoneWeights | VertexBufferType::BoneWeights2 if detail == Detail::Full => {
+                    let mut skin = Skin { per_vertex: bones_per_weight(version), ..Default::default() };
+                    for _ in 0..vertex_count {
+                        read_weights(&mut reader, skin.per_vertex, &mut skin)?;
+                    }
+                    self.skins.push(skin);
+                }
+                _ => {}
             }
         }
 
@@ -729,6 +769,7 @@ impl MeshBuffer {
             "Group_{group_id}_sub{submesh_index}__{}",
             material_name.map(String::as_str).unwrap_or("NO_MATERIAL")
         );
+        let range = vert_start..vert_end;
         let outline = is_outline(&name) || material_name.is_some_and(|n| is_outline(n));
         Ok(PreviewSubmesh {
             name,
@@ -738,7 +779,25 @@ impl MeshBuffer {
             normals,
             uvs,
             indices,
+            // As long as the positions, whose range was checked.
+            tangents: self.tangents.get(range.clone()).unwrap_or_default().to_vec(),
+            more_uvs: self.more_uvs.iter().map(|uvs| uvs[range.clone()].to_vec()).collect(),
+            colors: self.colors.get(range.clone()).unwrap_or_default().to_vec(),
+            skin: self.skin(range),
         })
+    }
+
+    /// The weights of some vertices, those of every element side by side.
+    fn skin(&self, range: std::ops::Range<usize>) -> Skin {
+        let mut joined = Skin { per_vertex: self.skins.iter().map(|skin| skin.per_vertex).sum(), ..Default::default() };
+        for vertex in range {
+            for skin in &self.skins {
+                let own = vertex * skin.per_vertex..(vertex + 1) * skin.per_vertex;
+                joined.bones.extend(&skin.bones[own.clone()]);
+                joined.weights.extend(&skin.weights[own]);
+            }
+        }
+        joined
     }
 }
 
@@ -988,10 +1047,15 @@ pub(super) fn read_half2(reader: &mut Reader<'_>) -> ParseResult<[f32; 2]> {
     Ok([f16_to_f32(reader.read_u16()?), f16_to_f32(reader.read_u16()?)])
 }
 
-fn read_quantized_normal(reader: &mut Reader<'_>) -> ParseResult<[f32; 3]> {
-    let normal = dequantize_normal(reader)?;
-    reader.skip(4)?;
-    Ok(normal)
+/// The tangent, then the sign of the bitangent.
+pub(super) fn read_tangent(reader: &mut Reader<'_>) -> ParseResult<[f32; 4]> {
+    let sign = reader.clone().read_u32()?.to_le_bytes()[3] as i8;
+    let [x, y, z] = dequantize_normal(reader)?;
+    Ok([x, y, z, if sign > 0 { 1. } else { -1. }])
+}
+
+pub(super) fn read_color(reader: &mut Reader<'_>) -> ParseResult<[u8; 4]> {
+    Ok(reader.read_u32()?.to_le_bytes())
 }
 
 pub(super) fn dequantize_normal(reader: &mut Reader<'_>) -> ParseResult<[f32; 3]> {

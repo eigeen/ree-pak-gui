@@ -106,6 +106,7 @@ pub struct Archive {
     named_files: usize,
     pub(crate) text_cache: TextCache,
     pub(crate) path_index: OnceLock<PathIndex>,
+    pub(crate) motion_files: OnceLock<Vec<NodeId>>,
 }
 
 struct PakSet {
@@ -176,7 +177,7 @@ impl Archive {
             by_hash.insert(hash, node);
         }
 
-        Self { source, tree: builder.finish(), by_hash, named_files, text_cache: TextCache::default(), path_index: OnceLock::new() }
+        Self { source, tree: builder.finish(), by_hash, named_files, text_cache: TextCache::default(), path_index: OnceLock::new(), motion_files: OnceLock::new() }
     }
 
     /// Named and total winning files, independent of how many pak entries were overridden.

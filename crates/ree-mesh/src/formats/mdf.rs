@@ -1,22 +1,35 @@
 use std::path::Path;
 
-use crate::preview::PreviewMaterial;
+use crate::preview::{AlbedoAlpha, NormalChannels, PreviewMaterial};
 use crate::read::{ParseError, ParseResult, Reader, file_version_from_path, read_file};
 
 const MDF_MAGIC: u32 = 0x0046_444d;
-const ALBEDO_TEXTURE_TYPES: &[&str] = &[
-    "BaseDielectricMap",
-    "ALBD",
-    "ALBDmap",
-    "BackMap",
-    "BaseMetalMap",
-    "BaseDielectricMapBase",
-    "BaseAlphaMap",
-    "BaseShiftMap",
-    "AlbedoMap",
-    "BaseDielectricMapArray",
+const ALBEDO_TEXTURE_TYPES: &[(&str, AlbedoAlpha)] = &[
+    ("BaseDielectricMap", AlbedoAlpha::Dielectric),
+    ("ALBD", AlbedoAlpha::Dielectric),
+    ("ALBDmap", AlbedoAlpha::Dielectric),
+    ("BackMap", AlbedoAlpha::Unknown),
+    ("BaseMetalMap", AlbedoAlpha::Metal),
+    ("BaseDielectricMapBase", AlbedoAlpha::Dielectric),
+    ("BaseAlphaMap", AlbedoAlpha::Opacity),
+    ("BaseShiftMap", AlbedoAlpha::Unknown),
+    ("AlbedoMap", AlbedoAlpha::Unknown),
+    ("BaseDielectricMapArray", AlbedoAlpha::Dielectric),
 ];
-const NORMAL_TEXTURE_TYPES: &[&str] = &["NormalRoughnessMap", "NormalRoughnessCavityMap", "NormalRoughnessOcclusionMap"];
+const NORMAL_TEXTURE_TYPES: &[(&str, NormalChannels)] = &[
+    ("NormalRoughnessMap", NormalChannels::Xy),
+    ("NormalRoughnessCavityMap", NormalChannels::Yx),
+    ("NormalRoughnessOcclusionMap", NormalChannels::Yx),
+    ("NormalRoughnessTranslucencyMap", NormalChannels::Yx),
+    ("NormalRoughnessAlphaMap", NormalChannels::Yx),
+    ("NormalRoughnessHeightMap", NormalChannels::Yx),
+    ("base_NRRO_tex", NormalChannels::Yx),
+];
+
+/// What the alpha says in an albedo slot; `None` for other slots.
+fn albedo_alpha(slot: &str) -> Option<AlbedoAlpha> {
+    ALBEDO_TEXTURE_TYPES.iter().find(|(kind, _)| *kind == slot).map(|&(_, alpha)| alpha)
+}
 
 #[derive(Debug, Clone)]
 pub struct MdfFile {
@@ -78,13 +91,19 @@ impl MdfFile {
     /// The textures to show a material with, or `None` for a name this file does not define.
     pub fn preview_material(&self, name: &str) -> Option<PreviewMaterial> {
         let material = self.materials.iter().find(|material| material.name() == name)?;
+        let albedo = material.first_texture(albedo_alpha);
+        let normal = NORMAL_TEXTURE_TYPES
+            .iter()
+            .find_map(|&(kind, channels)| Some((material.first_texture(|own| (own == kind).then_some(()))?.0, channels)));
         Some(PreviewMaterial {
             name: name.to_owned(),
-            albedo_texture_path: material
-                .first_texture_path(ALBEDO_TEXTURE_TYPES)
+            albedo_alpha: albedo.map(|(_, alpha)| alpha).unwrap_or_default(),
+            albedo_texture_path: albedo
+                .map(|(texture, _)| texture.texture_path.clone())
                 .or_else(|| material.fallback_albedo_path())
                 .or_else(|| material.plain_albedo_path()),
-            normal_texture_path: material.first_texture_path(NORMAL_TEXTURE_TYPES),
+            normal_texture_path: normal.map(|(texture, _)| texture.texture_path.clone()),
+            normal_channels: normal.map(|(_, channels)| channels).unwrap_or_default(),
         })
     }
 }
@@ -100,14 +119,12 @@ impl MaterialData {
         &self.header.name
     }
 
-    fn first_texture_path(&self, texture_types: &[&str]) -> Option<String> {
+    /// The first real texture in a slot that `wanted` knows, with what it says of the slot.
+    fn first_texture<T>(&self, wanted: impl Fn(&str) -> Option<T>) -> Option<(&TextureBinding, T)> {
         self.textures
             .iter()
-            .find(|texture| {
-                texture_types.contains(&texture.texture_type.as_str())
-                    && !is_null_texture_path(&texture.texture_path)
-            })
-            .map(|texture| texture.texture_path.clone())
+            .filter(|texture| !is_null_texture_path(&texture.texture_path))
+            .find_map(|texture| Some((texture, wanted(&texture.texture_type)?)))
     }
 
     /// A material without a picture of its own names one of the engine's plain textures.
@@ -115,7 +132,7 @@ impl MaterialData {
         self.textures
             .iter()
             .find(|texture| {
-                ALBEDO_TEXTURE_TYPES.contains(&texture.texture_type.as_str()) && !texture.texture_path.is_empty()
+                albedo_alpha(&texture.texture_type).is_some() && !texture.texture_path.is_empty()
             })
             .map(|texture| texture.texture_path.clone())
     }

@@ -14,11 +14,18 @@ import { CheckBox } from "../ui/CheckBox";
 import { Sliders } from "../ui/glyphs";
 import { closeViewer, currentArchive, viewerState, viewSelected } from "../store";
 import { formatCount, unreadableReason } from "./format";
+import { createMotionSession, MotionBar, MotionButton, type MotionSession } from "./ModelMotion";
 
 const ModelScene = gpuView<
-  { model: number; hidden: number[]; wireframe: boolean; grid: boolean; background: string; yaw: number; pitch: number; distance: number },
-  { load: { model: number; bounds: Bounds }; error: { model: number; reason: string } }
->("ree/model", { props: ["model", "hidden", "wireframe", "grid", "background", "yaw", "pitch", "distance"], events: ["load", "error"] });
+  {
+    model: number; hidden: number[]; wireframe: boolean; grid: boolean; background: string; yaw: number; pitch: number; distance: number;
+    motions: number; motion: number; time: number; inPlace: boolean;
+  },
+  { load: { model: number; bounds: Bounds }; error: { model: number; reason: string }; motionError: { motions: number; reason: string } }
+>("ree/model", {
+  props: ["model", "hidden", "wireframe", "grid", "background", "yaw", "pitch", "distance", "motions", "motion", "time", "inPlace"],
+  events: ["load", "error", "motionError"],
+});
 
 const START = { yaw: -0.6, pitch: 0.35, zoom: 3 };
 const TURN = 0.01;
@@ -40,6 +47,7 @@ export interface ModelSession {
   hidden: Signal<Set<number>>;
   camera: Signal<Camera>;
   renderError: Signal<number | null>;
+  motion: MotionSession;
 }
 
 /** The inspector's session, which the viewer draws in its place; `null` while it shows no model. */
@@ -72,6 +80,7 @@ export function ModelView(props: { archive: Archive; node: number }) {
     const now = loaded();
     return now && now.node === props.node ? now.model : null;
   };
+  const motion = createMotionSession(() => ({ archive: props.archive, node: props.node }));
   const session = computed<ModelSession>(() => ({
     node: props.node,
     name: props.archive.row(props.node)?.name ?? "",
@@ -84,6 +93,7 @@ export function ModelView(props: { archive: Archive; node: number }) {
     hidden,
     camera,
     renderError,
+    motion,
   }));
   effect(() => {
     const mine = session();
@@ -100,6 +110,7 @@ export function ModelView(props: { archive: Archive; node: number }) {
           <ModelCanvas session={session()} class="flex-1" onDoublePress={viewSelected} />
         </If>
       </View>
+      <MotionBar session={motion} />
       <ModelBar session={session()} />
     </View>
   );
@@ -130,6 +141,7 @@ export function ModelStage(props: { node: number }) {
         <>
           <ModelCanvas session={now()} class="flex-1" onDoublePress={closeViewer} />
           <View class="px-3">
+            <MotionBar session={now().motion} />
             <ModelBar session={now()} />
           </View>
         </>
@@ -145,6 +157,8 @@ function ModelBar(props: { session: ModelSession }) {
   const materialCount = computed(() => s().model()?.materials.length ?? 0);
   return (
     <View class="h-10 flex-row items-center gap-1">
+      {/* First, so its panel opens beside the inspector and leaves the model in sight. */}
+      <If when={s().model()?.hasBones}><MotionButton session={s().motion} /></If>
       <MeshMenu meshes={meshes()} hidden={s().hidden()} onChange={(next) => s().hidden.set(next)} />
       <Text class="flex-1 text-xs text-subtle line-clamp-1">{materialCount() === 1 ? t("model.oneMaterial") : t("preview.materials", { count: formatCount(materialCount()) })}</Text>
       <Button variant="ghost" size="sm" onPress={() => s().camera.set(START)}>{t("model.reset")}</Button>
@@ -165,6 +179,9 @@ function ModelBar(props: { session: ModelSession }) {
           <MenuSeparator />
           <MenuCheckboxItem checked={s().wireframe()} closeOnSelect={false} onSelect={() => s().wireframe.set(!s().wireframe())}>{t("model.wireframe")}</MenuCheckboxItem>
           <MenuCheckboxItem checked={s().grid()} closeOnSelect={false} onSelect={() => s().grid.set(!s().grid())}>{t("model.grid")}</MenuCheckboxItem>
+          <If when={s().motion.current()}>
+            <MenuCheckboxItem checked={s().motion.inPlace()} closeOnSelect={false} onSelect={() => s().motion.inPlace.set(!s().motion.inPlace())}>{t("motion.inPlace")}</MenuCheckboxItem>
+          </If>
         </MenuContent>
       </Menu>
     </View>
@@ -195,6 +212,11 @@ function ModelCanvas(props: { session: ModelSession; class: string; onDoublePres
           yaw={s().camera().yaw}
           pitch={s().camera().pitch}
           distance={s().camera().zoom * m().bounds.radius * narrow()}
+          motions={s().motion.current() ? s().motion.motions()?.key ?? 0 : 0}
+          motion={s().motion.current()?.index ?? 0}
+          time={s().motion.time()}
+          inPlace={s().motion.inPlace()}
+          onMotionError={(event) => console.error("model: motion not played", event.reason)}
           onLayout={(event) => {
             const { width, height } = event.bounds.size;
             narrow.set(width > 0 ? Math.max(1, height / width) : 1);

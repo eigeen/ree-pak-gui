@@ -171,6 +171,7 @@ impl RepackPlan {
 pub(super) enum Work {
     Audio(Vec<browser::sound::AudioExport>),
     Pack(Pack),
+    Model(Arc<browser::Archive>, browser::model::MotionExport),
 }
 #[class]
 /// A single write of frozen outputs. Scan before run.
@@ -283,12 +284,14 @@ impl OutputJob {
             match work {
                 Work::Audio(audio) => browser::sound::AudioExport::run_batch(&audio, &outputs, &p, &mut report),
                 Work::Pack(pack) => pack.run(&outputs, &p, &mut report),
+                Work::Model(archive, export) => export.run(&archive, &outputs, &p, &mut report),
             }
             Ok(ExportSummary {
                 files: report.files as f64,
                 bytes: report.bytes as f64,
                 failed_count: report.failed_count as f64,
                 skipped: report.skipped as f64,
+                incomplete: report.incomplete.into_iter().map(|f| ExportFailure { path: f.path, error: f.error }).collect(),
                 cancelled: p.is_cancelled(),
                 dest: job_path(&outputs.dest),
                 failures: report

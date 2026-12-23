@@ -1,6 +1,7 @@
-//! gpuView("ree/model"): model key, hidden indices, wireframe, #rrggbb[aa], yaw, pitch, distance.
+//! gpuView("ree/model"): model key, hidden indices, wireframe, #rrggbb[aa], yaw, pitch, distance; and to play a motion,
+//! motions key, motion index, time in seconds, inPlace.
 //! Emits load { model, bounds } on upload and error { model, reason } on failure.
-use super::{Scene, bounds, registry};
+use super::{MODELS, Scene, bounds, motion::{PLAYABLE, Playable}};
 use nsh_gpu::{
     GpuFrame, GpuRenderer,
     wgpu::{self as w, util::DeviceExt},
@@ -19,11 +20,15 @@ struct Camera {
     up: vec4f,
     back: vec4f,
     projection: vec4f,
+    // Half the grid's cell, its height, whether the bones move the vertices.
     floor_grid: vec4f,
 }
 @group(0) @binding(0) var<uniform> camera: Camera;
 @group(0) @binding(1) var albedo: texture_2d<f32>;
 @group(0) @binding(2) var filtering: sampler;
+@group(1) @binding(0) var<storage, read> bones: array<mat4x4f>;
+// Six words for each vertex: eight bones of 16 bits, then their weights of 8.
+@group(1) @binding(1) var<storage, read> skin: array<u32>;
 struct Vertex {
     @builtin(position) clip: vec4f,
     @location(0) normal: vec3f,
@@ -36,8 +41,24 @@ fn project(pos:vec3f)->vec4f {
     return vec4f(dot(rel,camera.right.xyz)*p.x,dot(rel,camera.up.xyz)*p.y,
                         (depth-p.z)*p.w/(p.w-p.z),depth);
 }
-@vertex fn vertex(@location(0) pos: vec3f, @location(1) normal: vec3f, @location(2) uv: vec2f) -> Vertex {
-    return Vertex(project(pos),normal,uv);
+fn moved(vertex: u32) -> mat4x4f {
+    if camera.floor_grid.z == 0. {
+        return mat4x4f(1.,0.,0.,0., 0.,1.,0.,0., 0.,0.,1.,0., 0.,0.,0.,1.);
+    }
+    var sum = mat4x4f();
+    var weights = 0.;
+    for (var i = 0u; i < 8u; i++) {
+        let weight = f32((skin[vertex*6u+4u+i/4u] >> (i%4u*8u)) & 255u);
+        if weight > 0. {
+            sum += bones[(skin[vertex*6u+i/2u] >> (i%2u*16u)) & 65535u] * weight;
+            weights += weight;
+        }
+    }
+    return sum * (1./weights);
+}
+@vertex fn vertex(@builtin(vertex_index) i: u32, @location(0) pos: vec3f, @location(1) normal: vec3f, @location(2) uv: vec2f) -> Vertex {
+    let m = moved(i);
+    return Vertex(project((m*vec4f(pos,1.)).xyz),(m*vec4f(normal,0.)).xyz,uv);
 }
 // Two sets of 21 ground lines, spanning the model at its minimum Y.
 @vertex fn grid_vertex(@builtin(vertex_index) i:u32)->@builtin(position) vec4f {
@@ -56,8 +77,8 @@ fn project(pos:vec3f)->vec4f {
     return vec4f(textureSample(albedo,filtering,in.uv).rgb*light,1.0);
 }
 // Drawn a little nearer than the faces, so the lines of the ones in front lie on them.
-@vertex fn wire_vertex(@location(0) pos: vec3f) -> @builtin(position) vec4f {
-    let clip = project(pos);
+@vertex fn wire_vertex(@builtin(vertex_index) i: u32, @location(0) pos: vec3f) -> @builtin(position) vec4f {
+    let clip = project((moved(i)*vec4f(pos,1.)).xyz);
     return vec4f(clip.xy, clip.z - clip.w * camera.projection.w / (camera.projection.w - camera.projection.z) * 0.002, clip.w);
 }
 @fragment fn wire_color() -> @location(0) vec4f {
@@ -75,6 +96,7 @@ struct Draw {
     /// The triangles' sides, two indices each: twice `count`.
     sides: w::Buffer,
     count: u32,
+    vertex_count: u32,
     material: usize,
     outline: bool,
 }
@@ -111,6 +133,57 @@ struct View {
     wire: w::RenderPipeline,
     camera: w::Buffer,
     images: Vec<w::BindGroup>,
+    skins: w::BindGroupLayout,
+    /// Bound where nothing moves.
+    still: w::BindGroup,
+}
+
+/// A motion file's skins on the device, and the bones they follow.
+struct Moving {
+    source: Arc<Playable>,
+    bones: w::Buffer,
+    /// One for each of the model's meshes.
+    skins: Vec<w::BindGroup>,
+}
+impl Moving {
+    fn new(device: &w::Device, layout: &w::BindGroupLayout, source: Arc<Playable>, model: &Uploaded) -> Result<Self, String> {
+        let bones = device.create_buffer(&w::BufferDescriptor {
+            label: None,
+            size: source.source.rig.bones() as u64 * 64,
+            usage: w::BufferUsages::STORAGE | w::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let mut skins = Vec::new();
+        for (skin, draw) in source.source.skins.iter().zip(&model.draws) {
+            let words: Vec<[u32; 6]> = (0..draw.vertex_count as usize)
+                .map(|vertex| {
+                    let mut words = [0; 6];
+                    for (i, (bone, weight)) in skin.influences(vertex).into_iter().take(8).enumerate() {
+                        words[i / 2] |= u32::from(bone) << (i % 2 * 16);
+                        words[4 + i / 4] |= ((weight * 255.).round() as u32) << (i % 4 * 8);
+                    }
+                    words
+                })
+                .collect();
+            if size_of_val(&words[..]) as u64 > device.limits().max_storage_buffer_binding_size {
+                return Err("The model is too large to animate on this graphics card".into());
+            }
+            let contents = if words.is_empty() { &[0; 24] } else { bytemuck::cast_slice(&words) };
+            let skin = device.create_buffer_init(&w::util::BufferInitDescriptor { label: None, contents, usage: w::BufferUsages::STORAGE });
+            skins.push(skin_group(device, layout, &bones, &skin));
+        }
+        Ok(Self { source, bones, skins })
+    }
+}
+fn skin_group(device: &w::Device, layout: &w::BindGroupLayout, bones: &w::Buffer, skin: &w::Buffer) -> w::BindGroup {
+    device.create_bind_group(&w::BindGroupDescriptor {
+        label: None,
+        layout,
+        entries: &[
+            w::BindGroupEntry { binding: 0, resource: bones.as_entire_binding() },
+            w::BindGroupEntry { binding: 1, resource: skin.as_entire_binding() },
+        ],
+    })
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -311,9 +384,29 @@ impl View {
             })
             .collect();
 
+        let skins = device.create_bind_group_layout(&w::BindGroupLayoutDescriptor {
+            label: None,
+            entries: &[0, 1].map(|binding| w::BindGroupLayoutEntry {
+                binding,
+                visibility: w::ShaderStages::VERTEX,
+                ty: w::BindingType::Buffer {
+                    ty: w::BufferBindingType::Storage { read_only: true },
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            }),
+        });
+        let nothing = device.create_buffer(&w::BufferDescriptor {
+            label: None,
+            size: 64,
+            usage: w::BufferUsages::STORAGE,
+            mapped_at_creation: false,
+        });
+        let still = skin_group(device, &skins, &nothing, &nothing);
         let layout = device.create_pipeline_layout(&w::PipelineLayoutDescriptor {
             label: None,
-            bind_group_layouts: &[Some(&layout)],
+            bind_group_layouts: &[Some(&layout), Some(&skins)],
             immediate_size: 0,
         });
         let [body, outline, grid, wire] = LAYERS.map(|o| pipeline(device, format, &layout, o));
@@ -327,6 +420,8 @@ impl View {
             wire,
             camera,
             images,
+            skins,
+            still,
         }
     }
 }
@@ -404,6 +499,7 @@ impl Uploaded {
                 vertices: buffer(bytemuck::cast_slice(&vertices), w::BufferUsages::VERTEX),
                 indices: buffer(bytemuck::cast_slice(&mesh.indices), w::BufferUsages::INDEX),
                 count: mesh.indices.len() as u32,
+                vertex_count: mesh.positions.len() as u32,
                 outline: mesh.outline,
                 material: s
                     .albedo
@@ -443,24 +539,44 @@ pub(crate) struct Renderer {
     pitch: f32,
     distance: f32,
     model: Option<View>,
+    /// The key of the motions to play, 0 for none, with which of them and where in it.
+    motions: u32,
+    motion: u32,
+    time: f32,
+    in_place: bool,
+    moving: Option<Moving>,
+    /// The motion, by its file's key and its index, that could not be played.
+    unplayable: Option<(u32, u32)>,
     depth: Option<(u32, u32, w::TextureView)>,
 }
 impl Renderer {
     fn upload(&mut self, f: &mut GpuFrame<'_>) -> Result<(), String> {
-        let scene = registry()
-            .lock()
-            .unwrap()
-            .iter()
-            .find(|(k, _)| *k == self.key)
-            .and_then(|(_, s)| s.upgrade())
-            .ok_or("Model released")?;
+        let scene = MODELS.find(self.key).ok_or("Model released")?;
         let gpu = scene.lock().unwrap().upload(f.device(), f.queue())?;
         self.model = Some(View::new(f.device(), f.format(), gpu.clone()));
+        self.moving = None;
         let b = &gpu.bounds;
         f.emit(
             "load",
             json!({"model":self.key,"bounds":{"center":b.center,"radius":b.radius,"min":b.min,"max":b.max}}),
         );
+        Ok(())
+    }
+    /// Puts the bones where the motion has them now.
+    fn play(&mut self, device: &w::Device, queue: &w::Queue) -> Result<(), String> {
+        let Some(model) = self.model.as_ref().filter(|_| self.motions != 0) else {
+            self.moving = None;
+            return Ok(());
+        };
+        let moving = match &mut self.moving {
+            Some(moving) => moving,
+            None => {
+                let source = PLAYABLE.find(self.motions).ok_or("Motions released")?;
+                self.moving.insert(Moving::new(device, &model.skins, source, &model.gpu)?)
+            }
+        };
+        let pose = moving.source.pose(self.motion, self.time, self.in_place)?;
+        queue.write_buffer(&moving.bones, 0, bytemuck::cast_slice(&pose));
         Ok(())
     }
 }
@@ -477,6 +593,16 @@ impl GpuRenderer for Renderer {
                     self.pending = key != 0
                 }
             }
+            "motions" => {
+                let key = v.as_f64().unwrap_or_default() as u32;
+                if key != self.motions {
+                    self.motions = key;
+                    self.moving = None;
+                }
+            }
+            "motion" => self.motion = v.as_f64().unwrap_or_default() as u32,
+            "time" => self.time = number(),
+            "inPlace" => self.in_place = v.as_bool().unwrap_or(false),
             "grid" => self.grid = v.as_bool().unwrap_or(false),
             "wireframe" => self.wireframe = v.as_bool().unwrap_or(false),
             "hidden" => {
@@ -542,6 +668,15 @@ impl GpuRenderer for Renderer {
                     .create_view(&Default::default()),
             ));
         }
+        let wanted = Some((self.motions, self.motion));
+        if self.unplayable != wanted
+            && let Err(reason) = self.play(f.device(), f.queue())
+        {
+            self.moving = None;
+            self.unplayable = wanted;
+            f.emit("motionError", json!({"motions":self.motions,"reason":reason}));
+        }
+        let moves = self.moving.is_some();
         if let Some(m) = &self.model {
             let (sy, cy) = self.yaw.sin_cos();
             let (sp, cp) = self.pitch.sin_cos();
@@ -549,7 +684,8 @@ impl GpuRenderer for Renderer {
             let [x, y, z] = [b.center[0] as f32, b.center[1] as f32, b.center[2] as f32];
             let radius = (b.radius as f32).max(0.001);
             let distance = if self.distance > 0. { self.distance } else { 3. * radius };
-            let far = distance + 2. * radius;
+            // A motion reaches past the bounds the model has at rest.
+            let far = distance + if moves { 20. } else { 2. } * radius;
             let focal = 1. / (std::f32::consts::FRAC_PI_8).tan();
             let data = [
                 [x, y, z, distance],
@@ -557,7 +693,7 @@ impl GpuRenderer for Renderer {
                 [-sy * sp, cp, -cy * sp, 0.],
                 [sy * cp, sp, cy * cp, 0.],
                 [focal * height as f32 / width as f32, focal, radius * 0.001, far],
-                [radius * 0.14, b.min[1] as f32, 0., 0.],
+                [radius * 0.14, b.min[1] as f32, f32::from(moves), 0.],
             ];
             f.queue().write_buffer(&m.camera, 0, bytemuck::cast_slice(&data));
         }
@@ -588,6 +724,7 @@ impl GpuRenderer for Renderer {
             {
                 pass.set_pipeline(&m.grid);
                 pass.set_bind_group(0, group, &[]);
+                pass.set_bind_group(1, &m.still, &[]);
                 pass.draw(0..84, 0..1);
             }
             let wire = self.wireframe.then_some((false, &m.wire, true));
@@ -598,6 +735,8 @@ impl GpuRenderer for Renderer {
                         continue;
                     }
                     pass.set_bind_group(0, &m.images[d.material], &[]);
+                    let skin = self.moving.as_ref().map_or(&m.still, |moving| &moving.skins[i]);
+                    pass.set_bind_group(1, skin, &[]);
                     pass.set_vertex_buffer(0, d.vertices.slice(..));
                     let (indices, count) = if lines { (&d.sides, d.count / 3 * 6) } else { (&d.indices, d.count) };
                     pass.set_index_buffer(indices.slice(..), w::IndexFormat::Uint32);

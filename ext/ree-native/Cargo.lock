@@ -2594,6 +2594,7 @@ dependencies = [
  "nsh-core",
  "nsh-gpu",
  "pollster",
+ "ree-mesh",
  "ree-pak-browser",
  "serde_json",
  "tokio",

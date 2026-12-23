@@ -14,6 +14,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use tempfile::Builder;
 
 use crate::archive::Archive;
+use crate::model::ModelFormat;
 use crate::texture::is_texture_name;
 use crate::tree::{NodeId, NodeKind};
 
@@ -66,6 +67,10 @@ pub enum ExportFormat {
     Png,
     /// Preserve DXGI texture data and copy other files unchanged.
     Dds,
+    /// Models only, each as one file with its textures and skeleton (`name.glb`).
+    Glb,
+    /// The same as FBX (`name.fbx`).
+    Fbx,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -108,6 +113,8 @@ pub struct ExportReport {
     pub failures: Vec<ExportFailure>,
     /// Files left as they were at the destination (`ExportOptions::skip`).
     pub skipped: u64,
+    /// What written models had to go without, by their place.
+    pub incomplete: Vec<ExportFailure>,
     pub cancelled: bool,
 }
 
@@ -157,6 +164,7 @@ impl Plan {
 struct Failures {
     count: u64,
     samples: Vec<ExportFailure>,
+    incomplete: Vec<ExportFailure>,
 }
 
 impl Failures {
@@ -167,6 +175,12 @@ impl Failures {
         }
     }
 
+    fn note(&mut self, relative: &Path, missing: Vec<String>) {
+        let room = FAILURE_SAMPLES.saturating_sub(self.incomplete.len());
+        let path = relative.display().to_string();
+        self.incomplete.extend(missing.into_iter().take(room).map(|error| ExportFailure { path: path.clone(), error }));
+    }
+
     fn report(self, progress: &ExportProgress) -> ExportReport {
         ExportReport {
             files: progress.files_done.load(Ordering::Relaxed),
@@ -174,6 +188,7 @@ impl Failures {
             failed_count: self.count,
             failures: self.samples,
             skipped: progress.skipped.load(Ordering::Relaxed),
+            incomplete: self.incomplete,
             cancelled: progress.is_cancelled(),
         }
     }
@@ -234,7 +249,14 @@ impl Archive {
                         let replace = options.replace.contains(&job.node);
                         let written = match options.format.for_name(&node.name) {
                             ExportFormat::Raw => self.write_file(job.node, &target, replace, &mut buffer, progress),
-                            format => self.write_texture(job.node, &target, replace, format, progress),
+                            format => {
+                                let mut missing = Vec::new();
+                                let written = self.write_converted(job.node, &target, replace, format, &mut missing, progress);
+                                if !missing.is_empty() && matches!(written, Ok(Some(_))) {
+                                    failures.lock().unwrap().note(target.strip_prefix(dest).unwrap_or(&target), missing);
+                                }
+                                written
+                            }
                         };
                         match written {
                             Ok(Some(bytes)) => {
@@ -397,7 +419,12 @@ impl Archive {
             *skipped += 1;
             return;
         }
-        if options.format == ExportFormat::Png && !is_texture_name(&node.name) {
+        let left_out = match options.format {
+            ExportFormat::Raw | ExportFormat::Dds => false,
+            ExportFormat::Png => !is_texture_name(&node.name),
+            ExportFormat::Glb | ExportFormat::Fbx => !self.is_model(id),
+        };
+        if left_out {
             return;
         }
         let (pak, offset) = self.disk_order(*slot);
@@ -523,7 +550,16 @@ impl Archive {
         write_checked(&mut reader, target, replace, expected, buffer, progress)
     }
 
-    fn write_texture(&self, id: NodeId, target: &Path, replace: bool, format: ExportFormat, progress: &ExportProgress) -> io::Result<Option<u64>> {
+    /// Writes a texture or model as another format; what a model goes without is added to `missing`.
+    fn write_converted(
+        &self,
+        id: NodeId,
+        target: &Path,
+        replace: bool,
+        format: ExportFormat,
+        missing: &mut Vec<String>,
+        progress: &ExportProgress,
+    ) -> io::Result<Option<u64>> {
         use image::ImageEncoder;
 
         if progress.is_cancelled() {
@@ -531,7 +567,18 @@ impl Archive {
         }
         let mut temp = Builder::new().prefix(".ree-pak-").tempfile_in(target.parent().expect("export target parent"))?;
         let mut out = io::BufWriter::new(temp.as_file_mut());
-        if format == ExportFormat::Dds {
+        let model = match format {
+            ExportFormat::Glb => Some(ModelFormat::Glb),
+            ExportFormat::Fbx => Some(ModelFormat::Fbx),
+            _ => None,
+        };
+        if let Some(model) = model {
+            match self.write_model(id, model, None, &mut out, progress) {
+                Ok(found) => *missing = found,
+                Err(_) if progress.is_cancelled() => return Ok(None),
+                Err(error) => return Err(error),
+            }
+        } else if format == ExportFormat::Dds {
             self.write_dds(id, &mut out, progress)?;
         } else {
             let texture = self.texture(id, u32::MAX).map_err(io::Error::other)?;
@@ -573,15 +620,17 @@ impl ExportFormat {
 fn output_name(id: NodeId, name: &str, format: ExportFormat) -> Cow<'_, str> {
     match format.for_name(name) {
         ExportFormat::Raw => paths::component(id, name),
-        ExportFormat::Png => Cow::Owned(paths::component(id, &texture_name(name, "png")).into_owned()),
-        ExportFormat::Dds => Cow::Owned(paths::component(id, &texture_name(name, "dds")).into_owned()),
+        ExportFormat::Png => Cow::Owned(paths::component(id, &converted_name(name, "tex", "png")).into_owned()),
+        ExportFormat::Dds => Cow::Owned(paths::component(id, &converted_name(name, "tex", "dds")).into_owned()),
+        ExportFormat::Glb => Cow::Owned(paths::component(id, &converted_name(name, "mesh", "glb")).into_owned()),
+        ExportFormat::Fbx => Cow::Owned(paths::component(id, &converted_name(name, "mesh", "fbx")).into_owned()),
     }
 }
 
 /// `logo.tex.251211553` as `logo.png`.
-fn texture_name(name: &str, extension: &str) -> String {
+fn converted_name(name: &str, kind: &str, extension: &str) -> String {
     let parts: Vec<&str> = name.split('.').collect();
-    let stem = parts.iter().rposition(|part| part.eq_ignore_ascii_case("tex")).map_or(name.len(), |tex| parts[..tex].join(".").len());
+    let stem = parts.iter().rposition(|part| part.eq_ignore_ascii_case(kind)).map_or(name.len(), |at| parts[..at].join(".").len());
     format!("{}.{extension}", &name[..stem])
 }
 
@@ -670,7 +719,7 @@ mod tests {
         let replace = [archive.resolve("natives/STM/c.msg.2").unwrap()].into_iter().collect();
         let report = archive.export(picked, &out, &ExportOptions { replace, ..ExportOptions::default() }, &progress);
 
-        assert_eq!(report, ExportReport { files: 3, bytes: 7, failed_count: 0, failures: vec![], skipped: 0, cancelled: false });
+        assert_eq!(report, ExportReport { files: 3, bytes: 7, failed_count: 0, failures: vec![], skipped: 0, incomplete: vec![], cancelled: false });
         assert_eq!(fs::read(out.join("ui/a.tex.1")).unwrap(), b"aaaa");
         assert_eq!(fs::read(out.join("ui/deep/b.tex.1")).unwrap(), b"bb");
         assert_eq!(fs::read(out.join("c.msg.2")).unwrap(), b"c");

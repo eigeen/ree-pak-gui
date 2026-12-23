@@ -1,8 +1,13 @@
 //! Resolve resources against the same pak as the mesh, then the newest available overlay.
 use crate::{Archive, ExportProgress, NodeId, output::check, tree::FileSlot};
-use ree_mesh::{MdfFile, PreviewMaterial, PreviewModel};
+use ree_mesh::{Detail, MdfFile, PreviewMaterial, PreviewModel};
 use rustc_hash::FxHashMap;
 use std::io::{self, Read};
+
+mod export;
+mod motion;
+pub use export::ModelFormat;
+pub use motion::{MotionExport, MotionPick, Motions};
 
 pub struct Image {
     pub width: u32,
@@ -38,41 +43,8 @@ impl Archive {
                 .any(|part| part.eq_ignore_ascii_case("streaming"))
     }
     pub fn model(&self, id: NodeId, high: bool, p: &ExportProgress) -> io::Result<Model> {
-        let slot = self
-            .tree()
-            .node(id)
-            .and_then(|n| n.slot())
-            .ok_or_else(|| io::Error::other("Missing mesh"))?;
+        let (geometry, mut resources) = self.geometry(id, Detail::Preview, p)?;
         let path = self.path(id).to_ascii_lowercase();
-        let (base, version) = parts(&path, ".mesh.").ok_or_else(|| io::Error::other("Invalid mesh version"))?;
-        let mut resources = Resources {
-            a: self,
-            p,
-            preferred: slot.pak,
-            dirs: FxHashMap::default(),
-        };
-        let mesh = resources.bytes(Resource {
-            node: id,
-            slot,
-            version,
-        })?;
-        let stream = streamed(&path)
-            .filter(|v| v != &path)
-            .and_then(|v| self.resolve(&v))
-            .map(|node| {
-                let slot = self
-                    .preferred_slot(node, slot.pak)
-                    .ok_or_else(|| io::Error::other("Invalid streaming mesh"))?;
-                resources.bytes(Resource { node, slot, version })
-            })
-            .transpose()?;
-        check(p)?;
-        let mut geometry = ree_mesh::parse(&mesh, version, stream.as_deref()).map_err(io::Error::other)?;
-        drop((mesh, stream));
-        if geometry.meshes.is_empty() {
-            return Err(io::Error::other("No preview geometry"));
-        }
-        resources.fill_materials(base, &mut geometry.materials)?;
         let mut textures = vec![];
         let mut loaded = FxHashMap::default();
         let mut albedo = vec![];
@@ -116,6 +88,46 @@ impl Archive {
             albedo,
             texture_errors,
         })
+    }
+
+    /// The mesh with its materials' names of textures, and where to look for those.
+    fn geometry<'a>(&'a self, id: NodeId, detail: Detail, p: &'a ExportProgress) -> io::Result<(PreviewModel, Resources<'a>)> {
+        let slot = self
+            .tree()
+            .node(id)
+            .and_then(|n| n.slot())
+            .ok_or_else(|| io::Error::other("Missing mesh"))?;
+        let path = self.path(id).to_ascii_lowercase();
+        let (base, version) = parts(&path, ".mesh.").ok_or_else(|| io::Error::other("Invalid mesh version"))?;
+        let mut resources = Resources {
+            a: self,
+            p,
+            preferred: slot.pak,
+            dirs: FxHashMap::default(),
+        };
+        let mesh = resources.bytes(Resource {
+            node: id,
+            slot,
+            version,
+        })?;
+        let stream = streamed(&path)
+            .filter(|v| v != &path)
+            .and_then(|v| self.resolve(&v))
+            .map(|node| {
+                let slot = self
+                    .preferred_slot(node, slot.pak)
+                    .ok_or_else(|| io::Error::other("Invalid streaming mesh"))?;
+                resources.bytes(Resource { node, slot, version })
+            })
+            .transpose()?;
+        check(p)?;
+        let mut geometry = ree_mesh::parse(&mesh, version, stream.as_deref(), detail).map_err(io::Error::other)?;
+        drop((mesh, stream));
+        if geometry.meshes.is_empty() {
+            return Err(io::Error::other("No preview geometry"));
+        }
+        resources.fill_materials(base, &mut geometry.materials)?;
+        Ok((geometry, resources))
     }
 }
 

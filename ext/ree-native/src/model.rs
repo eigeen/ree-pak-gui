@@ -1,8 +1,10 @@
 //! JS owns a compact handle. Only the GPU thread reads the vertex arrays.
 use super::*;
 use browser::model::Model as Scene;
-use std::sync::{Mutex, OnceLock, Weak, atomic::AtomicU32};
+use std::sync::{Mutex, Weak, atomic::AtomicU32};
+mod motion;
 mod render;
+pub(super) use motion::{MotionFile, Motions, MotionsOpen, files as motion_files};
 pub(super) use render::Renderer;
 
 /// Model `id` drawn on a clear ground, `size` pixels a side.
@@ -12,10 +14,25 @@ pub(super) fn thumbnail(archive: &browser::Archive, id: u32, size: u32) -> Resul
     Ok(browser::Texture { width: size, height: size, format: String::new(), pixel_width: size, pixel_height: size, rgba })
 }
 
-fn registry() -> &'static Mutex<Vec<(u32, Weak<Mutex<render::Asset>>)>> {
-    static REGISTRY: OnceLock<Mutex<Vec<(u32, Weak<Mutex<render::Asset>>)>>> = OnceLock::new();
-    REGISTRY.get_or_init(Mutex::default)
+/// What JS handles hold, for the renderer to find by the key it gets as a prop. Keys start at 1.
+struct Registry<T>(Mutex<Vec<(u32, Weak<T>)>>);
+impl<T> Registry<T> {
+    const fn new() -> Self {
+        Self(Mutex::new(Vec::new()))
+    }
+    fn add(&self, asset: &Arc<T>) -> u32 {
+        static NEXT: AtomicU32 = AtomicU32::new(1);
+        let key = NEXT.fetch_add(1, Ordering::Relaxed);
+        let mut entries = self.0.lock().unwrap();
+        entries.retain(|(_, weak)| weak.strong_count() != 0);
+        entries.push((key, Arc::downgrade(asset)));
+        key
+    }
+    fn find(&self, key: u32) -> Option<Arc<T>> {
+        self.0.lock().unwrap().iter().find(|(own, _)| *own == key)?.1.upgrade()
+    }
 }
+static MODELS: Registry<Mutex<render::Asset>> = Registry::new();
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
 pub enum Resolution {
     Standard,
@@ -53,13 +70,7 @@ impl ModelOpen {
             return Ok(None);
         }
         let scene = result.map_err(|e| e.to_string())?;
-        static NEXT: AtomicU32 = AtomicU32::new(1);
-        let key = NEXT.fetch_add(1, Ordering::Relaxed);
-        let model = Model::new(key, scene);
-        let mut entries = registry().lock().unwrap();
-        entries.retain(|(_, weak)| weak.strong_count() != 0);
-        entries.push((key, Arc::downgrade(&model.asset)));
-        Ok(Some(Instance::new(model)))
+        Ok(Some(Instance::new(Model::new(scene))))
     }
 }
 #[derive(Clone, Debug, JsObject)]
@@ -101,9 +112,10 @@ pub struct Model {
     bounds: Bounds,
     meshes: Vec<MeshInfo>,
     materials: Vec<MaterialInfo>,
+    has_bones: bool,
 }
 impl Model {
-    fn new(key: u32, scene: Scene) -> Self {
+    fn new(scene: Scene) -> Self {
         let bounds = bounds(&scene);
         let meshes = scene
             .geometry
@@ -133,12 +145,15 @@ impl Model {
                 }
             })
             .collect();
+        let has_bones = !scene.geometry.bones.is_empty();
+        let asset = Arc::new(Mutex::new(render::Asset::Cpu(scene)));
         Self {
-            key,
+            key: MODELS.add(&asset),
             bounds,
             meshes,
             materials,
-            asset: Arc::new(Mutex::new(render::Asset::Cpu(scene))),
+            has_bones,
+            asset,
         }
     }
 }
@@ -153,6 +168,11 @@ impl Model {
     #[getter]
     pub fn bounds(&self) -> Bounds {
         self.bounds.clone()
+    }
+    /// Whether motions can move it.
+    #[getter]
+    pub fn has_bones(&self) -> bool {
+        self.has_bones
     }
     /// Indices used by the hidden prop and the materials list.
     #[getter]

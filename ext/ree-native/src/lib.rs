@@ -29,7 +29,7 @@ use workbench::{Details, FindResult, KindCount, PakCount, PakSummary, Preview, Q
 fn native(registry: &mut Registry) {
     use nsh_gpu::GpuRegistry;
     registry.module::<logs::Logs>().module::<storage::StorageLocation>();
-    registry.class::<model::ModelOpen>().class::<model::Model>()
+    registry.class::<model::ModelOpen>().class::<model::Model>().class::<model::MotionsOpen>().class::<model::Motions>()
         .gpu_renderer("ree/model", model::Renderer::default);
     registry.module::<sound::AudioCache>().module::<sound::Vgmstream>().class::<sound::VgmstreamInstall>()
         .class::<sound::BankOpen>().class::<sound::SoundBank>().class::<sound::AudioPreview>().class::<sound::AudioClip>();
@@ -147,6 +147,15 @@ impl Archive {
     pub fn model(&self, node: u32, resolution: model::Resolution) -> model::ModelOpen {
         model::ModelOpen::new(self.inner.clone(), node, resolution)
     }
+
+    /// The motion files to choose from for a model, the likeliest first.
+    pub async fn motion_files(this: Instance<Self>, model: u32) -> Result<Vec<model::MotionFile>, String> {
+        let archive = this.with(|archive| archive.inner.clone());
+        blocking(move || model::motion_files(&archive, model)).await.map_err(|error| error.to_string())
+    }
+
+    /// Prepare a motion file for a model.
+    pub fn motions(&self, model: u32, file: u32) -> model::MotionsOpen { model::MotionsOpen::new(self.inner.clone(), model, file) }
 
     /// Whether this node has a Wwise container extension.
     pub fn is_sound_bank(&self, node: u32) -> bool { self.inner.is_sound_bank(node) }
@@ -535,6 +544,14 @@ impl Listing {
         })
     }
 
+    /// Whether the selection holds a model or a folder, which may: what an export as glTF or FBX writes.
+    pub fn selection_has_models(&self) -> bool {
+        self.selection.iter().any(|index| {
+            let node = self.nodes[index];
+            self.archive.is_dir(node) || self.archive.is_model(node)
+        })
+    }
+
     /// Freezes the selected rows for a later call to `scan` and `run`.
     pub fn export_selection(&self, layout: ExportLayout, format: Option<ExportFormat>) -> Export {
         Export {
@@ -577,6 +594,10 @@ pub enum ExportFormat {
     Png,
     /// Textures as DDS with a DX10 header, other files unchanged.
     Dds,
+    /// Models only, each as binary glTF with its textures and skeleton.
+    Glb,
+    /// The same as FBX.
+    Fbx,
 }
 
 impl From<ExportFormat> for browser::ExportFormat {
@@ -585,6 +606,8 @@ impl From<ExportFormat> for browser::ExportFormat {
             ExportFormat::Raw => browser::ExportFormat::Raw,
             ExportFormat::Png => browser::ExportFormat::Png,
             ExportFormat::Dds => browser::ExportFormat::Dds,
+            ExportFormat::Glb => browser::ExportFormat::Glb,
+            ExportFormat::Fbx => browser::ExportFormat::Fbx,
         }
     }
 }
@@ -629,6 +652,8 @@ pub struct ExportSummary {
     pub failures: Vec<ExportFailure>,
     /// Files left as they were (`run`'s `skip`).
     pub skipped: f64,
+    /// A limited sample of the textures that written models go without.
+    pub incomplete: Vec<ExportFailure>,
     pub cancelled: bool,
     /// Where the files went.
     pub dest: String,
@@ -661,7 +686,7 @@ const PROGRESS_INTERVAL: Duration = Duration::from_millis(150);
 #[class]
 impl Export {
     /// The files' parts that would be left behind, kept at their other path, plain or `streaming`. None for textures
-    /// written as images, which are put together from both.
+    /// and models written as another format, which are put together from both.
     pub async fn other_parts(this: Instance<Self>) -> Result<Vec<OtherPart>, String> {
         let (archive, nodes, selection, format) = this
             .with(|export| {
@@ -771,6 +796,7 @@ impl Export {
             failed_count: report.failed_count as f64,
             failures: report.failures.into_iter().map(|f| ExportFailure { path: f.path, error: f.error }).collect(),
             skipped: report.skipped as f64,
+            incomplete: report.incomplete.into_iter().map(|f| ExportFailure { path: f.path, error: f.error }).collect(),
             cancelled: report.cancelled,
             dest: display(dest),
         })

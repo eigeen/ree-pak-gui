@@ -49,6 +49,8 @@ export:
   cancel: Stop
   dds: Export as DDS…
   png: Export as PNG…
+  glb: Export as glTF…
+  fbx: Export as FBX…
   done: "Exported %{count} files (%{size})"
   cancelled: "Stopped after %{count} files (%{size})"
   doneSkipped: "Exported %{count} files (%{size}), skipped %{skipped}"
@@ -255,6 +257,27 @@ model:
   hide: "Hide All"
   other: "Ungrouped"
   toggle: "Toggle %{name}"
+motion:
+  title: "Animation"
+  searchFiles: "Search animation files"
+  noFiles: "No matching animation files"
+  search: "Search animations"
+  none: "No matching animations"
+  back: "Back to files"
+  seconds: "%{count} s"
+  failed: "This animation file could not be read"
+  empty: "No animations in this file"
+  otherBones: "Made for a different skeleton"
+  play: "Play"
+  pause: "Pause"
+  position: "Position"
+  inPlace: "Play in Place"
+  export: "Export Model and Animation"
+  oneGlb: "Export This Animation as glTF…"
+  oneFbx: "Export This Animation as FBX…"
+  allGlb: "Export All in This File as glTF…"
+  allFbx: "Export All in This File as FBX…"
+  close: "Close Animation"
 sound:
   decoder: Audio decoder
   fromFile: Install from file…

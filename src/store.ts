@@ -649,9 +649,9 @@ export async function writeOutput(prepare: (dest: string) => Promise<OutputTask>
     const started = Date.now();
     const summary = await job.run(skip, (status) => exportState.set({ phase: "running", job, status }));
     exportState.set({ phase: "done", summary });
-    const { files, skipped, failedCount, failures, cancelled } = summary;
+    const { files, skipped, failedCount, failures, incomplete, cancelled } = summary;
     console.info(`export: ${dest}: ${files} written, ${skipped} skipped, ${failedCount} failed${cancelled ? ", cancelled" : ""}, ${Date.now() - started} ms`);
-    for (const failure of failures) console.warn(`export: ${failure.path}: ${failure.error}`);
+    for (const problem of [...failures, ...incomplete]) console.warn(`export: ${problem.path}: ${problem.error}`);
   } catch (error) {
     console.error("export", error);
     exportState.set({ phase: "failed", error: error instanceof Error ? error.message : String(error) });
@@ -673,6 +673,9 @@ export const resolveConflicts = (skip: number[] | null) => answerConflicts?.(ski
 
 /** Whether the selection holds a texture, or a folder that may: what an export as PNG writes. */
 export const selectionHasTextures = () => selectedCount() > 0 && (listing()?.selectionHasTextures() ?? false);
+
+/** Whether the selection holds a model, or a folder that may: what an export as glTF or FBX writes. */
+export const selectionHasModels = () => selectedCount() > 0 && (listing()?.selectionHasModels() ?? false);
 
 /** Copies the archive paths of the selected rows, one per line. */
 export async function copySelectedPaths() {

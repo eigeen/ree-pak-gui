@@ -120,6 +120,7 @@ impl Outputs {
             failed_count: 0,
             failures: vec![],
             skipped,
+            incomplete: vec![],
             cancelled: false,
         })
     }

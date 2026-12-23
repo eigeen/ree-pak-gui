@@ -49,6 +49,8 @@ export:
   cancel: 停止
   dds: 导出为 DDS…
   png: 导出为 PNG…
+  glb: 导出为 glTF…
+  fbx: 导出为 FBX…
   done: "已导出 %{count} 个文件（%{size}）"
   cancelled: "已停止，导出了 %{count} 个文件（%{size}）"
   doneSkipped: "已导出 %{count} 个文件（%{size}），跳过 %{skipped} 个"
@@ -255,6 +257,27 @@ model:
   hide: "全部隐藏"
   other: "未分组"
   toggle: "切换 %{name}"
+motion:
+  title: "动画"
+  searchFiles: "搜索动画文件"
+  noFiles: "没有匹配的动画文件"
+  search: "搜索动画"
+  none: "没有匹配的动画"
+  back: "返回文件列表"
+  seconds: "%{count} 秒"
+  failed: "无法读取此动画文件"
+  empty: "此文件中没有动画"
+  otherBones: "与此模型的骨骼不匹配"
+  play: "播放"
+  pause: "暂停"
+  position: "播放位置"
+  inPlace: "原地播放"
+  export: "导出模型与动画"
+  oneGlb: "导出当前动画为 glTF…"
+  oneFbx: "导出当前动画为 FBX…"
+  allGlb: "导出此文件的全部动画为 glTF…"
+  allFbx: "导出此文件的全部动画为 FBX…"
+  close: "关闭动画"
 sound:
   decoder: 音频解码器
   fromFile: 从文件安装…

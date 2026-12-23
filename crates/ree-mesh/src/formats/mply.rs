@@ -1,10 +1,12 @@
 //! Meshlet meshes ("MPLY"): small clusters with their own compressed vertices, merged here into one
 //! submesh per part and material. Layout after REE-Lib's MplyMeshFile
 //! (https://github.com/kagenocookie/RE-Engine-Lib, MIT License, Copyright (c) 2025 shadowcookie).
-use super::mesh::{MeshSerializerVersion, dequantize_normal, is_outline, read_half2};
+use super::mesh::{MeshSerializerVersion, dequantize_normal, is_outline, read_color, read_half2, read_tangent};
 use crate::{
-    preview::{PreviewBounds, PreviewMaterial, PreviewModel, PreviewSubmesh},
+    Detail,
+    preview::{PreviewBounds, PreviewMaterial, PreviewModel, PreviewSubmesh, Skin},
     read::{ParseError, ParseResult, Reader},
+    skeleton::{Skeleton, bones_per_weight, read_weights},
 };
 
 pub const MPLY_MAGIC: u32 = 0x594c_504d;
@@ -12,34 +14,45 @@ pub const MPLY_MAGIC: u32 = 0x594c_504d;
 // Bits shared by every version of a cluster's flags.
 const UNIFORM_NORMAL: u32 = 1 << 0;
 const UNIFORM_UV0: u32 = 1 << 1;
+const UNIFORM_COLOR: u32 = 1 << 4;
+const HAS_COLOR: u32 = 1 << 8;
+/// The second and third UV sets: the bit that says a cluster has it, and that its vertices share one.
+const MORE_UVS: [(u32, u32); 2] = [(1 << 9, 1 << 2), (1 << 10, 1 << 3)];
 const POSITION_10_BIT: u32 = 1 << 12;
 // Newer versions only.
 const SMALL_NORMAL: u32 = 1 << 5;
+const HAS_WEIGHTS: u32 = 1 << 6;
+const UNIFORM_WEIGHTS: u32 = 1 << 7;
 const POSITION_8_BIT: u32 = 1 << 13;
 const TANGENT_SIGNS: u32 = 1 << 15;
 // The 2024 layout only.
+const UNIFORM_WEIGHTS_2024: u32 = 1 << 5;
 const SMALL_NORMAL_2024: u32 = 1 << 6;
+const HAS_WEIGHTS_2024: u32 = 1 << 11;
 
 struct Header {
-    /// The first layout, used by games of 2024.
-    old: bool,
+    version: MeshSerializerVersion,
     names: u64,
     bones: u64,
+    /// Where each bone's name is among the names.
+    bone_names: u64,
     name_count: u16,
     clusters: u64,
     layout: u64,
 }
 impl Header {
     fn read(file: &Reader<'_>, file_version: u32) -> ParseResult<Self> {
-        let old = MeshSerializerVersion::resolve(file.fork_at(4)?.read_u32()?, file_version) == MeshSerializerVersion::Dd2;
-        let [name_count, clusters, layout, bones, names] = if old {
-            [20, 160, 40, 128, 136]
+        let version = MeshSerializerVersion::resolve(file.fork_at(4)?.read_u32()?, file_version);
+        let old = version == MeshSerializerVersion::Dd2;
+        let [name_count, clusters, layout, bones, bone_names, names] = if old {
+            [20, 160, 40, 128, 120, 136]
         } else {
-            [20, 40, 56, 120, 152]
+            [20, 40, 56, 120, 136, 152]
         };
         let offset = |at| file.fork_at(at)?.read_u64();
         Ok(Self {
-            old,
+            version,
+            bone_names: offset(bone_names)?,
             names: offset(names)?,
             bones: offset(bones)?,
             name_count: file.fork_at(name_count)?.read_u16()?,
@@ -49,15 +62,15 @@ impl Header {
     }
     /// The name table holds the materials' names, then the bones'. Clusters index it directly: the file's list of
     /// material indices is not between them, unlike in other meshes.
-    fn material_names(&self, file: &Reader<'_>) -> ParseResult<Vec<String>> {
-        let bones = match self.bones {
-            0 => 0,
-            at => file.fork_at(at)?.read_u32()? as usize,
-        };
+    fn names(&self, file: &Reader<'_>) -> ParseResult<Vec<String>> {
         let mut names = file.fork_at(self.names)?;
-        (0..usize::from(self.name_count).saturating_sub(bones))
-            .map(|_| names.read_offset_ascii_string())
-            .collect()
+        (0..self.name_count).map(|_| names.read_offset_ascii_string()).collect()
+    }
+    fn bone_count(&self, file: &Reader<'_>) -> ParseResult<usize> {
+        match self.bones {
+            0 => Ok(0),
+            at => Ok(file.fork_at(at)?.read_u32()? as usize),
+        }
     }
 }
 
@@ -68,10 +81,15 @@ struct Cluster {
     normals: Vec<[f32; 3]>,
     uvs: Vec<[f32; 2]>,
     faces: Vec<u8>,
+    tangents: Vec<[f32; 4]>,
+    more_uvs: [Vec<[f32; 2]>; 2],
+    colors: Vec<[u8; 4]>,
+    skin: Skin,
 }
 impl Cluster {
     /// `data` starts at the cluster's level of detail block; alignment counts from there.
-    fn read(data: &Reader<'_>, at: u64, old: bool) -> ParseResult<Self> {
+    fn read(data: &Reader<'_>, at: u64, version: MeshSerializerVersion, detail: Detail) -> ParseResult<Self> {
+        let old = version == MeshSerializerVersion::Dd2;
         let mut r = data.fork_at(at)?;
         let center = r.read_vec3()?;
         let [vertices, faces, material, part] = [r.read_u8()?, r.read_u8()?, r.read_u8()?, r.read_u8()?];
@@ -105,25 +123,52 @@ impl Cluster {
         let small = has(if old { SMALL_NORMAL_2024 } else { SMALL_NORMAL });
         let normal = |r: &mut Reader<'_>| {
             let normal = dequantize_normal(r)?;
-            if !small {
-                r.skip(4)?; // tangent
-            }
-            Ok(normal)
+            Ok((normal, if small { None } else { Some(read_tangent(r)?) }))
         };
-        let normals = repeated(&mut r, vertices, has(UNIFORM_NORMAL), normal)?;
+        let (normals, tangents): (Vec<_>, Vec<_>) =
+            repeated(&mut r, vertices, has(UNIFORM_NORMAL), normal)?.into_iter().unzip();
         if !old && small && has(TANGENT_SIGNS) {
             r.skip(vertices.div_ceil(8))?;
             r.align(4)?;
         }
         let uvs = repeated(&mut r, vertices, has(UNIFORM_UV0), read_half2)?;
-        Ok(Self {
+        let mut cluster = Self {
             part,
             material,
             positions,
             normals,
             uvs,
             faces,
-        })
+            tangents: Vec::new(),
+            more_uvs: Default::default(),
+            colors: Vec::new(),
+            skin: Skin::default(),
+        };
+        if detail == Detail::Full {
+            cluster.tangents = tangents.into_iter().flatten().collect();
+            for (uvs, (present, uniform)) in cluster.more_uvs.iter_mut().zip(MORE_UVS) {
+                if has(present) {
+                    *uvs = repeated(&mut r, vertices, has(uniform), read_half2)?;
+                }
+            }
+            let [weights, uniform_weights] =
+                if old { [HAS_WEIGHTS_2024, UNIFORM_WEIGHTS_2024] } else { [HAS_WEIGHTS, UNIFORM_WEIGHTS] };
+            if has(weights) {
+                let per_vertex = bones_per_weight(version);
+                cluster.skin.per_vertex = per_vertex;
+                for _ in 0..if has(uniform_weights) { 1 } else { vertices } {
+                    read_weights(&mut r, per_vertex, &mut cluster.skin)?;
+                }
+                if has(uniform_weights) {
+                    cluster.skin.bones = cluster.skin.bones.repeat(vertices);
+                    cluster.skin.weights = cluster.skin.weights.repeat(vertices);
+                }
+            }
+            if has(HAS_COLOR) {
+                cluster.colors = repeated(&mut r, vertices, has(UNIFORM_COLOR), read_color)?;
+            }
+        }
+        Ok(cluster)
     }
 }
 /// Reads one value for each vertex, or a single one they all share.
@@ -156,17 +201,20 @@ fn scaling(flags: u32, offset: [f32; 3], old: bool) -> (f32, [f32; 3]) {
 }
 
 /// Reads the most detailed level.
-pub fn read(data: &[u8], file_version: u32) -> ParseResult<PreviewModel> {
+pub fn read(data: &[u8], file_version: u32, detail: Detail) -> ParseResult<PreviewModel> {
     let file = Reader::new(data);
     let header = Header::read(&file, file_version)?;
-    let names = header.material_names(&file)?;
+    let mut names = header.names(&file)?;
+    let skeleton = Skeleton::read(&file, header.bones, header.bone_names, &names);
+    let skeleton = if detail == Detail::Full { skeleton? } else { skeleton.unwrap_or_default() };
+    names.truncate(names.len().saturating_sub(header.bone_count(&file)?));
 
     // Behind a pointer, two corners with small fields and the level bits come the levels' offsets.
     let level = file.fork_at(header.layout + 40)?.read_u32()?;
     let data = file.tail(header.clusters)?;
     let mut offsets = data.fork_at(level.into())?;
     let mut clusters = (0..offsets.read_u32()?)
-        .map(|_| Cluster::read(&data, offsets.read_u32()?.into(), header.old))
+        .map(|_| Cluster::read(&data, offsets.read_u32()?.into(), header.version, detail))
         .collect::<ParseResult<Vec<_>>>()?;
     if clusters.is_empty() {
         return Err(ParseError::Unsupported("meshlet mesh has no clusters"));
@@ -184,17 +232,42 @@ pub fn read(data: &[u8], file_version: u32) -> ParseResult<PreviewModel> {
                 material_index: material,
                 ..Default::default()
             };
+            // A part's clusters can differ in what they have; the ones without get plain values.
+            let has_tangents = clusters.iter().all(|c| !c.tangents.is_empty());
+            let uv_sets = (0..2).filter(|&set| clusters.iter().any(|c| !c.more_uvs[set].is_empty())).last().map_or(0, |set| set + 1);
+            mesh.more_uvs = vec![Vec::new(); uv_sets];
+            let has_colors = clusters.iter().any(|c| !c.colors.is_empty());
+            mesh.skin.per_vertex = clusters.iter().map(|c| c.skin.per_vertex).max().unwrap_or(0);
             for cluster in clusters {
+                let count = cluster.positions.len();
+                if has_tangents {
+                    mesh.tangents.extend(&cluster.tangents);
+                }
+                for (set, uvs) in mesh.more_uvs.iter_mut().enumerate() {
+                    uvs.extend(&cluster.more_uvs[set]);
+                    uvs.resize(mesh.positions.len() + count, [0.; 2]);
+                }
+                if has_colors {
+                    mesh.colors.extend(&cluster.colors);
+                    mesh.colors.resize(mesh.positions.len() + count, [255; 4]);
+                }
+                mesh.skin.bones.extend(&cluster.skin.bones);
+                mesh.skin.weights.extend(&cluster.skin.weights);
+                let weights = (mesh.positions.len() + count) * mesh.skin.per_vertex;
+                mesh.skin.bones.resize(weights, 0);
+                mesh.skin.weights.resize(weights, 0);
                 let base = mesh.positions.len() as u32;
                 mesh.indices.extend(cluster.faces.iter().map(|&i| base + u32::from(i)));
                 mesh.positions.extend(&cluster.positions);
                 mesh.normals.extend(&cluster.normals);
                 mesh.uvs.extend(&cluster.uvs);
             }
-            mesh
+            skeleton.resolve(&mut mesh.skin)?;
+            Ok(mesh)
         })
-        .collect();
+        .collect::<ParseResult<_>>()?;
     Ok(PreviewModel {
+        bones: skeleton.bones,
         bounds: PreviewBounds::around(meshes.iter().flat_map(|m| &m.positions)),
         meshes,
         materials: names
