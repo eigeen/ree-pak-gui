@@ -109,6 +109,11 @@ const roles = (mode: Mode) => ({
   place: mode === "light" ? "#ffffff" : "#ffffff1c",
   selected: at(ACCENT[mode], mode === "light" ? 0.14 : 0.2),
   "accent-text": mode === "light" ? "#4556cf" : "#b9c4fd",
+  /** What stands out in the text of objects beside its syntax. */
+  "code-name": mode === "light" ? "#0b5c9e" : "#9cc7ee",
+  "code-type": mode === "light" ? "#0f766e" : "#5eead4",
+  "code-enum": mode === "light" ? "#a3407f" : "#f0a6d2",
+  "code-guid": mode === "light" ? "#8a5a00" : "#e5c07b",
 });
 
 export const appRoles = { light: roles("light"), dark: roles("dark") } as const;

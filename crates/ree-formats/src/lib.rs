@@ -17,7 +17,7 @@ pub use mdf::MdfFile;
 pub use mesh::MeshFile;
 pub use model::{AlbedoAlpha, Bone, NormalChannels, PreviewBounds, PreviewMaterial, PreviewModel, PreviewSubmesh, Skin};
 pub use read::ParseError;
-pub use references::references;
+pub use references::{is_path, references};
 
 /// How much of a mesh to read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

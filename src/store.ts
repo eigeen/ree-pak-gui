@@ -5,6 +5,7 @@ import { batch, Clipboard, signal, Storage } from "nsh";
 import {
   Archive,
   Desktop,
+  FileLists,
   type AudioFormat,
   type Export,
   type ExportConflict,
@@ -24,7 +25,8 @@ import {
 } from "ree-native";
 
 import { settings, updateSettings } from "./settings/store";
-import { checkListUpdate, clearListState, getList, planList, takeListUpdate } from "./lists";
+import { checkListUpdate, clearListState, currentGame, getList, planList, takeListUpdate } from "./lists";
+import { cancelTypes, getTypes, typesError, typesUrl } from "./types";
 
 export type Sort = { key: SortKey; descending: boolean };
 export type Place = QuerySource;
@@ -74,7 +76,7 @@ const expansions = signal(new Map<number, readonly number[]>());
 const autoViews = signal(new Map<string, ViewMode>());
 /** The view the user chose for a place, kept while the archive is open; it overrides the automatic one there only. */
 const chosenViews = signal(new Map<string, ViewMode>());
-/** The viewer over the browser: the listing's textures and models it steps through, by row, and the one shown. */
+/** The viewer over the browser: the listing's files it steps through, by row, and the one shown. */
 const viewer = signal<{ rows: readonly number[]; index: number } | null>(null);
 /** Set while a folder opens or closes in place: the next listing keeps the scroll, and the keyboard cursor follows the
  * selection only when asked (the arrow keys, or a selection that passed to the folder closed around it). */
@@ -340,6 +342,8 @@ export function reveal(node: number) {
     navigate(node);
     return;
   }
+  // A file named by the one in the viewer is shown where it is.
+  viewer.set(null);
   const parent = current.parent(node) ?? current.root;
   if (parent !== currentFolder()) {
     go({ folder: parent }, node);
@@ -584,6 +588,8 @@ export async function exportSelection(layout: ExportLayout = "selection", format
   const current = listing();
   if (current == null || selectedCount() === 0 || isExporting()) return;
   const job = current.exportSelection(layout, format);
+  const game = format === "json" ? currentGame() : null;
+  if (game) job.readBy(game);
   const before = exportState();
   try {
     if ((await decideOtherParts(job)) === "stop") return;
@@ -593,9 +599,23 @@ export async function exportSelection(layout: ExportLayout = "selection", format
   await writeOutput(async (dest) => ({
     scan: () => job.scan(dest),
     conflicts: (start, end) => job.conflicts(start, end),
-    run: (skip, onProgress) => job.run(dest, skip, onProgress),
-    cancel: () => job.cancel(),
+    run: async (skip, onProgress) => {
+      if (game) await needTypes(game);
+      return job.run(dest, skip, onProgress);
+    },
+    cancel: () => {
+      if (game) cancelTypes();
+      job.cancel();
+    },
   }));
+}
+
+/** Downloads the types of `game` unless they are there. */
+async function needTypes(game: string) {
+  if (FileLists.hasTypes(game)) return;
+  await getTypes(game);
+  const error = typesError(game);
+  if (error) throw new Error(error);
 }
 
 /** Hears the dialog's answer about the other parts, `null` to stop. */
@@ -677,6 +697,10 @@ export const selectionHasTextures = () => selectedCount() > 0 && (listing()?.sel
 /** Whether the selection holds a model, or a folder that may: what an export as glTF or FBX writes. */
 export const selectionHasModels = () => selectedCount() > 0 && (listing()?.selectionHasModels() ?? false);
 
+/** Whether the selection holds a scene, a prefab, user data or a folder, which may, of a game whose types there are:
+ * what an export as JSON writes. */
+export const selectionHasObjects = () => selectedCount() > 0 && typesUrl(currentGame()) != null && (listing()?.selectionHasObjects() ?? false);
+
 /** Copies the archive paths of the selected rows, one per line. */
 export async function copySelectedPaths() {
   const paths = listing()?.selectedPaths() ?? [];
@@ -702,16 +726,16 @@ export function setExpanded(node: number, open: boolean, follow = false) {
   expansions.update((all) => new Map(all).set(folder, next));
 }
 
-/** What the viewer shows: its row and where it is among the listing's textures and models; `null` while it is closed. */
+/** What the viewer shows: its row and where it is among the listing's files that open in it; `null` while it is closed. */
 export const viewerState = () => {
   const now = viewer();
   return now ? { row: now.rows[now.index], index: now.index, count: now.rows.length } : null;
 };
 
-/** Opens the viewer on row `row` when it is a texture or a model, selecting it; returns whether it is. */
+/** Opens the viewer on row `row` when its file has something to view, selecting it; returns whether it has. */
 export function openViewer(row: number): boolean {
   const current = listing();
-  if (current == null || !hasThumbnail(current.rows(row, row + 1)[0])) return false;
+  if (current == null || !isViewable(current.rows(row, row + 1)[0])) return false;
   const rows = current.viewableRows();
   const index = rows.indexOf(row);
   if (index < 0) return false;
@@ -726,10 +750,13 @@ export function viewSelected() {
   if (row != null) openViewer(row);
 }
 
-/** Whether a row draws as a thumbnail and opens in the viewer: a texture or a model. */
+/** Whether the file of a row opens in the viewer. */
+export const isViewable = (row: Row | undefined) => row != null && (archive()?.isViewable(row.node) ?? false);
+
+/** Whether a row draws as a thumbnail: a texture or a model. */
 export const hasThumbnail = (row: Row | undefined) => row?.kind === "tex" || row?.kind === "mesh";
 
-/** Shows the texture or model `step` places away among the listing's, selecting it; stops at either end. */
+/** Shows the file `step` places away among the listing's that open in the viewer, selecting it; stops at either end. */
 export function stepViewer(step: number) {
   const now = viewer();
   if (now == null) return;

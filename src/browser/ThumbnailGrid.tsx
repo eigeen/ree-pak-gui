@@ -88,7 +88,7 @@ export function ThumbnailGrid() {
     return current && row >= 0 && row < current.length ? current.rows(row, row + 1)[0] : undefined;
   };
 
-  // A folder opens, a texture opens in the viewer; in a flat listing another file opens its folder.
+  // A folder opens, a file with something to view opens in the viewer; in a flat listing another file opens its folder.
   const open = (row: number) => {
     const target = rowAt(row);
     if (openViewer(row)) return;

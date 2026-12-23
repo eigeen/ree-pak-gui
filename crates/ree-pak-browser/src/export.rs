@@ -6,15 +6,18 @@ use std::borrow::Cow;
 use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::time::SystemTime;
 
+use ree_rsz::{Objects, Types};
 use rustc_hash::{FxHashMap, FxHashSet};
 use tempfile::Builder;
 
 use crate::archive::Archive;
+use crate::contents::{Contents, is_objects_name};
 use crate::model::ModelFormat;
+use crate::objects::{doubts, write_json};
 use crate::texture::is_texture_name;
 use crate::tree::{NodeId, NodeKind};
 
@@ -71,12 +74,16 @@ pub enum ExportFormat {
     Glb,
     /// The same as FBX (`name.fbx`).
     Fbx,
+    /// Scenes, prefabs and user data only, each as JSON (`name.user.json`), read by `ExportOptions::types`.
+    Json,
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Clone, Default)]
 pub struct ExportOptions {
     pub layout: ExportLayout,
     pub format: ExportFormat,
+    /// The types of the game's objects, for JSON.
+    pub types: Option<Arc<Types>>,
     /// Also write the files' other parts (`Archive::missing_parts`).
     pub other_parts: bool,
     /// Files left out: nodes of `export_conflicts` the user chose to keep.
@@ -234,7 +241,7 @@ impl Archive {
 
         let next = AtomicUsize::new(0);
         let failures = Mutex::new(failures);
-        let most = if options.format != ExportFormat::Raw { MAX_TEXTURE_WORKERS } else { MAX_WORKERS };
+        let most = if matches!(options.format, ExportFormat::Raw | ExportFormat::Json) { MAX_WORKERS } else { MAX_TEXTURE_WORKERS };
         let workers = std::thread::available_parallelism().map_or(1, |n| n.get()).min(most).min(plan.jobs.len());
         std::thread::scope(|scope| {
             for _ in 0..workers {
@@ -251,7 +258,7 @@ impl Archive {
                             ExportFormat::Raw => self.write_file(job.node, &target, replace, &mut buffer, progress),
                             format => {
                                 let mut missing = Vec::new();
-                                let written = self.write_converted(job.node, &target, replace, format, &mut missing, progress);
+                                let written = self.write_converted(job.node, &target, replace, format, options, &mut missing, progress);
                                 if !missing.is_empty() && matches!(written, Ok(Some(_))) {
                                     failures.lock().unwrap().note(target.strip_prefix(dest).unwrap_or(&target), missing);
                                 }
@@ -423,6 +430,7 @@ impl Archive {
             ExportFormat::Raw | ExportFormat::Dds => false,
             ExportFormat::Png => !is_texture_name(&node.name),
             ExportFormat::Glb | ExportFormat::Fbx => !self.is_model(id),
+            ExportFormat::Json => !is_objects_name(&node.name),
         };
         if left_out {
             return;
@@ -550,13 +558,15 @@ impl Archive {
         write_checked(&mut reader, target, replace, expected, buffer, progress)
     }
 
-    /// Writes a texture or model as another format; what a model goes without is added to `missing`.
+    /// Writes a texture, a model or objects as another format; what they go without is added to `missing`.
+    #[allow(clippy::too_many_arguments)]
     fn write_converted(
         &self,
         id: NodeId,
         target: &Path,
         replace: bool,
         format: ExportFormat,
+        options: &ExportOptions,
         missing: &mut Vec<String>,
         progress: &ExportProgress,
     ) -> io::Result<Option<u64>> {
@@ -580,6 +590,13 @@ impl Archive {
             }
         } else if format == ExportFormat::Dds {
             self.write_dds(id, &mut out, progress)?;
+        } else if format == ExportFormat::Json {
+            let objects = self.objects(id, options.types.clone())?;
+            write_json(&objects, &mut out)?;
+            let (_, unread) = doubts(&objects);
+            if unread > 0 {
+                missing.push(format!("{unread} of {} objects could not be read", objects.len()));
+            }
         } else {
             let texture = self.texture(id, u32::MAX).map_err(io::Error::other)?;
             if progress.is_cancelled() {
@@ -598,6 +615,15 @@ impl Archive {
         let written = temp.as_file().metadata()?.len();
         persist(temp, target, replace)?;
         Ok(Some(written))
+    }
+}
+
+impl Archive {
+    fn objects(&self, id: NodeId, types: Option<Arc<Types>>) -> io::Result<Arc<Objects>> {
+        match self.contents(id, || types)? {
+            Contents::Objects(Some(objects), _) => Ok(objects),
+            _ => Err(io::Error::other("its objects could not be read")),
+        }
     }
 }
 
@@ -624,6 +650,11 @@ fn output_name(id: NodeId, name: &str, format: ExportFormat) -> Cow<'_, str> {
         ExportFormat::Dds => Cow::Owned(paths::component(id, &converted_name(name, "tex", "dds")).into_owned()),
         ExportFormat::Glb => Cow::Owned(paths::component(id, &converted_name(name, "mesh", "glb")).into_owned()),
         ExportFormat::Fbx => Cow::Owned(paths::component(id, &converted_name(name, "mesh", "fbx")).into_owned()),
+        // The kind stays: a scene and a prefab can share a name.
+        ExportFormat::Json => {
+            let kind = crate::file_kind(name);
+            Cow::Owned(paths::component(id, &converted_name(name, kind, &format!("{}.json", kind.to_ascii_lowercase()))).into_owned())
+        }
     }
 }
 

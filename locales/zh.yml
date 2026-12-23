@@ -52,6 +52,7 @@ export:
   png: 导出为 PNG…
   glb: 导出为 glTF…
   fbx: 导出为 FBX…
+  json: 导出为 JSON…
   done: "已导出 %{count} 个文件（%{size}）"
   cancelled: "已停止，导出了 %{count} 个文件（%{size}）"
   doneSkipped: "已导出 %{count} 个文件（%{size}），跳过 %{skipped} 个"
@@ -178,9 +179,11 @@ inspector:
   chunk: 分块
   hash: 哈希
   checksum: 校验和
+  types: 类型定义
   overrides: 被覆盖的版本
 viewer:
   label: 查看
+  nothing: 没有可查看的内容
   open: 打开查看
   key: 空格
   close: 关闭
@@ -226,7 +229,7 @@ settings:
   updates: 更新
   checkForUpdates: 检查更新
   storage: 存储
-  listCache: 文件名清单缓存
+  listCache: 文件名清单与类型定义缓存
   listCacheFreed: "已释放 %{size}"
   clearListCache: 清除
   audioCache: 音频试听缓存
@@ -263,12 +266,31 @@ contents:
   materials: "材质"
   motions: "动画"
   references: "引用"
+  objects: "对象"
+  changed: "此类型与游戏版本不一致，内容可能有误"
+  changedCount: "%{count} 个对象的类型与游戏版本不一致，内容可能有误"
+  unread: "无法读取此对象"
+  unreadCount: "%{count} 个对象无法读取"
+  typesOffer: "下载类型定义后可查看对象"
+  typesSource: "来源：%{source}"
+  typesDownload: "下载"
+  typesDownloading: "正在下载类型定义"
+  typesFailed: "下载失败"
   search: "搜索"
   none: "没有匹配的内容"
   language: "语言"
   shader: "着色器"
   parameters: "参数"
   missing: "已打开的文件中没有它"
+  previous: "上一个"
+  next: "下一个"
+  copy: "复制"
+  copyValue: "复制值"
+  copyBlock: "复制整段"
+  openFile: "转到文件"
+  openObject: "转到对象"
+  foldAll: "全部折叠"
+  unfoldAll: "全部展开"
 motion:
   title: "动画"
   searchFiles: "搜索动画文件"

@@ -12,6 +12,7 @@ mod export;
 pub mod file_lists;
 mod inspect;
 pub mod model;
+pub mod objects;
 mod query;
 pub mod output;
 pub mod repack;

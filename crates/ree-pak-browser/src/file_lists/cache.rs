@@ -10,6 +10,9 @@ use tempfile::NamedTempFile;
 
 use super::{CancellationToken, Error, Progress};
 
+/// What the user can have removed: it is fetched again when next needed.
+const REMOVABLE: [&str; 3] = ["list", "types", "enums"];
+
 /// A cache entry opens its body only while a caller is reading it.
 pub(super) struct CachedFile {
     path: PathBuf,
@@ -85,33 +88,43 @@ impl Cache {
         self.root.join(format!("{kind}-{}.cache", Self::key(url)))
     }
 
-    /// The downloaded lists, each with its size; not the indexes or the lock files.
-    fn lists(&self) -> impl Iterator<Item = (PathBuf, u64)> {
+    /// The downloaded lists and types, each with its size; not the indexes or the lock files.
+    fn removable(&self) -> impl Iterator<Item = (PathBuf, u64)> {
         fs::read_dir(&self.root).into_iter().flatten().flatten().filter_map(|entry| {
             let name = entry.file_name();
             let name = name.to_str()?;
             let meta = entry.metadata().ok()?;
-            (name.starts_with("list-") && name.ends_with(".cache") && meta.is_file()).then(|| (entry.path(), meta.len()))
+            let kind = name.strip_suffix(".cache")?.split_once('-')?.0;
+            (REMOVABLE.contains(&kind) && meta.is_file()).then(|| (entry.path(), meta.len()))
         })
     }
 
-    pub(super) fn lists_size(&self) -> u64 {
-        self.lists().map(|(_, size)| size).sum()
+    pub(super) fn removable_size(&self) -> u64 {
+        self.removable().map(|(_, size)| size).sum()
     }
 
-    /// Removes the downloaded lists but those of `keep`; returns the bytes freed. A list being read or published,
+    /// Removes the downloaded lists and types but those of `keep`; returns the bytes freed. One being read or published,
     /// in this process or another, holds its read lock and stays.
-    pub(super) fn remove_lists(&self, keep: &[Url]) -> u64 {
-        let kept: Vec<PathBuf> = keep.iter().map(|url| self.path("list", url)).collect();
-        self.lists()
+    pub(super) fn remove_all_but(&self, keep: &[Url]) -> u64 {
+        let kept: Vec<PathBuf> = keep.iter().flat_map(|url| REMOVABLE.map(|kind| self.path(kind, url))).collect();
+        self.removable()
             .filter(|(path, _)| !kept.contains(path))
-            .filter_map(|(path, size)| {
-                let key = path.file_name()?.to_str()?.strip_prefix("list-")?.strip_suffix(".cache")?;
-                let lock = open_lock(&self.root.join(format!("{key}.read-lock"))).ok()?;
-                lock.try_lock().ok()?;
-                fs::remove_file(&path).is_ok().then_some(size)
-            })
+            .filter_map(|(path, size)| self.remove(&path).then_some(size))
             .sum()
+    }
+
+    /// Removes a file of the cache nobody is reading.
+    fn remove(&self, path: &Path) -> bool {
+        let name = path.file_name().and_then(|name| name.to_str());
+        let key = name.and_then(|name| name.strip_suffix(".cache")?.split_once('-'));
+        let Some((_, key)) = key else { return false };
+        let Ok(lock) = open_lock(&self.root.join(format!("{key}.read-lock"))) else { return false };
+        lock.try_lock().is_ok() && fs::remove_file(path).is_ok()
+    }
+
+    /// Forgets a body that turned out not to be what it should.
+    pub(super) fn discard(&self, kind: &str, url: &Url) -> bool {
+        self.remove(&self.path(kind, url))
     }
 
     fn read_lock(&self, url: &Url) -> PathBuf {

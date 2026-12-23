@@ -2589,6 +2589,7 @@ name = "ree-formats"
 version = "0.1.0"
 dependencies = [
  "byteorder",
+ "ree-rsz",
  "thiserror 2.0.21",
 ]
 
@@ -2604,6 +2605,7 @@ dependencies = [
  "pollster",
  "ree-formats",
  "ree-pak-browser",
+ "ree-rsz",
  "serde_json",
  "tokio",
  "url",
@@ -2623,6 +2625,7 @@ dependencies = [
  "ree-export",
  "ree-formats",
  "ree-pak-core",
+ "ree-rsz",
  "regex",
  "reqwest",
  "rustc-hash 2.1.4",
@@ -2660,6 +2663,16 @@ dependencies = [
  "thiserror 2.0.21",
  "zerocopy",
  "zstd",
+]
+
+[[package]]
+name = "ree-rsz"
+version = "0.1.0"
+dependencies = [
+ "half",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

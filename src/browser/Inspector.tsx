@@ -1,17 +1,19 @@
 // The inspector beside the listing: the selected file's content as an image, a model, sound, text or bytes, then what
 // the file is and where it comes from, and the paks it overrides. With nothing selected in a folder, the folder itself.
-import { resource, Scroll, signal, Text, token, View, effect, type JSX } from "nsh";
+import { resource, Scroll, signal, Text, token, untracked, View, effect, type JSX } from "nsh";
 import { windowState } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import { TextureImage, type Archive, type Contents, type FileDetails, type FolderDetails, type Preview } from "ree-native";
 
 import { File, Folder, Icon } from "@/lib/ui/icons";
 import { Segmented } from "../ui/segmented";
+import { currentGame } from "../lists";
 import { currentArchive, currentFolder, inspectedNode, selectionSize, viewerState, viewSelected } from "../store";
+import { checkTypes, TYPES_SOURCE, typesArrived, typesUrl } from "../types";
 import { Maximize } from "../ui/glyphs";
 import { ToolbarButton } from "../ui/toolbar";
 import { archiveTitle, formatCount, formatSize, unreadableReason } from "./format";
-import { ContentsView } from "./ContentsView";
+import { contentsLabel, ContentsPane, namesFiles } from "./ContentsView";
 import { ModelView } from "./ModelView";
 import { SoundBankView } from "./SoundBankView";
 
@@ -21,6 +23,18 @@ const PREVIEW_BYTES = 64 * 1024;
 const HEX_BYTES = 4096;
 /** The most the properties take under the preview, in points; more scroll. */
 const PROPERTIES = 260;
+
+/** The file the inspector has read, whose contents the viewer shows in its place. */
+export type ShownFile = {
+  archive: Archive;
+  node: number;
+  media: () => MediaSource | null;
+  contents: () => Contents | null;
+  loading: () => boolean;
+  error: () => string | null;
+};
+const inspected = signal<ShownFile | null>(null);
+export const shownFile = () => inspected();
 
 export function Inspector() {
   const node = () => inspectedNode() ?? (selectionSize() === 0 ? currentFolder() : null);
@@ -130,24 +144,36 @@ function FileView(props: { archive: Archive; node: number; details: FileDetails 
   };
   // What any other file lists. One that lists nothing has its bytes to show.
   const listed = resource(
-    () => (unreadable() == null && preview() && !preview.loading() && !media() && preview()!.text == null ? { archive: props.archive, node: props.node } : null),
-    async ({ archive, node }) => {
-      const contents = await archive.contents(node);
-      return { node, contents: contents.count > 0 ? contents : null };
+    () => (unreadable() == null && preview() && !preview.loading() && !media() && preview()!.text == null ? { archive: props.archive, node: props.node, game: currentGame(), types: typesArrived() } : null),
+    async ({ archive, node, game }) => {
+      const contents = await archive.contents(node, game);
+      if (game && contents.kind === "objects") void checkTypes(game);
+      const offered = contents.needsTypes && typesUrl(game) != null;
+      return { node, contents: contents.count > 0 || offered ? contents : null };
     },
   );
   const contents = () => {
     const now = listed();
     return now && now.node === props.node && !listed.loading() ? now.contents : null;
   };
+  const loading = () => preview.loading() || listed.loading();
+  const error = () => unreadable() ?? (preview.error() !== undefined ? t("preview.failed") : null);
+  effect(() => {
+    const mine = { archive: props.archive, node: props.node, media, contents, loading, error };
+    inspected.set(mine);
+    return () => {
+      if (untracked(inspected) === mine) inspected.set(null);
+    };
+  });
   return (
     <>
       <PreviewPane
-        preview={preview.loading() || listed.loading() ? undefined : preview()}
+        preview={loading() ? undefined : preview()}
+        node={props.node}
         media={media()}
         contents={contents()}
         archive={props.archive}
-        error={unreadable() ?? (preview.error() !== undefined ? t("preview.failed") : null)}
+        error={error()}
       />
       <Scroll class="shrink" contentClass="pt-3" style={{ flexGrow: 0, maxHeight: PROPERTIES }}>
         <Properties
@@ -162,6 +188,7 @@ function FileView(props: { archive: Archive; node: number; details: FileDetails 
             [t("inspector.chunk"), d().chunk == null ? null : String(d().chunk)],
             [t("inspector.hash"), d().hash],
             [t("inspector.checksum"), d().checksum],
+            [t("inspector.types"), contents()?.kind === "objects" ? TYPES_SOURCE : null],
           ]}
         />
         <If when={d().overrides.length > 0}>
@@ -203,14 +230,15 @@ const MEDIA_LABEL = { image: "preview.image", sound: "preview.sound", model: "pr
 
 /** A texture as an image, a sound bank as its media, a mesh in 3D, other files as text or as lists of what they hold, any as bytes: the content
  * first, hexadecimal on request. */
-function PreviewPane(props: { archive: Archive; preview: Preview | undefined; media: MediaSource | null; contents: Contents | null; error: string | null }) {
-  const mode = signal<"content" | "hex">("content");
+function PreviewPane(props: { archive: Archive; node: number; preview: Preview | undefined; media: MediaSource | null; contents: Contents | null; error: string | null }) {
+  const mode = signal<"content" | "references" | "hex">("content");
   const hasContent = () => props.error == null && (props.media != null || props.contents != null || props.preview?.text != null);
   // A new file shows its content when it has some; so does one opened in the viewer.
   effect(() => {
     if (props.preview || viewerState()) mode.set("content");
   });
   const showing = () => (!hasContent() || mode() === "hex" ? "hex" : props.media ? "media" : props.contents ? "contents" : "text");
+  const named = () => props.contents != null && namesFiles(props.contents);
   const body = () => {
     const p = props.preview;
     if (props.error) return props.error;
@@ -234,13 +262,14 @@ function PreviewPane(props: { archive: Archive; preview: Preview | undefined; me
             label={t("preview.mode")}
             value={mode()}
             options={[
-              { value: "content", label: props.media ? t(MEDIA_LABEL[props.media.kind]) : props.contents ? t(`contents.${props.contents.kind}`) : t("preview.text") },
+              { value: "content", label: props.media ? t(MEDIA_LABEL[props.media.kind]) : props.contents ? contentsLabel(props.contents) : t("preview.text") },
+              ...(named() ? [{ value: "references" as const, label: t("contents.references") }] : []),
               { value: "hex", label: t("preview.hex") },
             ]}
             onChange={(next) => mode.set(next)}
-            class="w-44"
+            class={named() ? "w-60" : "w-44"}
           />
-          <If when={square()}>
+          <If when={props.archive.isViewable(props.node)}>
             <ToolbarButton icon={Maximize} label={t("viewer.open")} onPress={viewSelected} />
           </If>
         </View>
@@ -253,7 +282,12 @@ function PreviewPane(props: { archive: Archive; preview: Preview | undefined; me
               <Text class={status() ? "text-[13px] text-muted-foreground" : `font-mono text-foreground ${showing() === "hex" ? "text-[11px]" : "text-xs"}`}>{body()}</Text>
             </View>
           </Scroll>}>
-            {(contents) => <ContentsView archive={props.archive} contents={contents()} />}
+            {(contents) => (
+              // The viewer shows them in its place.
+              <If when={!viewerState()}>
+                <ContentsPane archive={props.archive} contents={contents()} references={mode() === "references"} />
+              </If>
+            )}
           </If>
         }
       >
@@ -265,7 +299,9 @@ function PreviewPane(props: { archive: Archive; preview: Preview | undefined; me
               </View>
             </If>
           }>
-            <SoundBankView archive={source().archive} node={source().node} />
+            <If when={!viewerState()}>
+              <SoundBankView archive={source().archive} node={source().node} />
+            </If>
           </If>
         )}
       </If>

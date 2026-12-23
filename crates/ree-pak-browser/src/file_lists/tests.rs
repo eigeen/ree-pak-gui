@@ -335,11 +335,46 @@ async fn clearing_the_cache_keeps_the_list_in_use_and_the_catalogs() {
     fs::write(&index, b"{}").unwrap();
 
     let before = lists.cache_size();
-    let freed = lists.clear_cache(&[kept_url.as_str()]);
+    let freed = lists.clear_cache(&[kept_url.as_str()], None);
 
     assert!(freed > 0);
     assert_eq!(lists.cache_size(), before - freed);
     assert_eq!(body(&kept), "kept.file\n");
     assert!(index.is_file());
-    assert_eq!(lists.clear_cache(&[kept_url.as_str()]), 0);
+    assert_eq!(lists.clear_cache(&[kept_url.as_str()], None), 0);
+}
+
+#[tokio::test]
+async fn types_replace_a_broken_download_and_count_as_cache() {
+    let types = br#"{"1": {"name": "a.B", "crc": "2", "fields": []}}"#;
+    let enums = br#"{"a.C": []}"#;
+    let (url, server) = server(5, move |n, request, stream| {
+        let file = if n == 2 || n == 4 { "/enums/o2_enums.json" } else { "/dumps/rszo2.json" };
+        assert!(request.contains(file), "{n}: {request}");
+        assert!(!request.contains("if-none-match"));
+        match n {
+            0 => fixed(stream, "\"pointer\"", b"version https://git-lfs.github.com/spec/v1\n"),
+            1 => fixed(stream, "\"broken\"", b"{\"1\": 5}"),
+            // Types without names serve as well.
+            2 => fixed(stream, "\"pointer\"", b"version"),
+            3 => fixed(stream, "\"types\"", types),
+            _ => fixed(stream, "\"enums\"", enums),
+        }
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let mut lists = FileLists::new(dir.path().to_owned()).unwrap();
+    lists.data = url;
+    let (cancel, progress) = (CancellationToken::new(), Progress::default());
+
+    assert!(matches!(lists.fetch_types("oni2", &cancel, &progress).await, Err(Error::NotTypes)));
+    assert!(!lists.has_types("oni2"));
+    assert!(lists.fetch_types("oni2", &cancel, &progress).await.unwrap());
+    assert!(lists.types("oni2").is_none() && !lists.has_types("oni2"));
+    assert!(lists.fetch_types("oni2", &cancel, &progress).await.unwrap());
+    assert!(lists.types("oni2").is_some());
+    server.join().unwrap();
+
+    assert!(lists.cache_size() > 0);
+    assert_eq!(lists.clear_cache(&[], Some("oni2")), 0);
+    assert!(lists.clear_cache(&[], None) > 0 && !lists.has_types("oni2"));
 }

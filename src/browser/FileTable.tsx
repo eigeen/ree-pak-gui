@@ -42,7 +42,7 @@ import {
   currentSort,
   currentTextFilter,
   extendSelection,
-  hasThumbnail,
+  isViewable,
   openViewer,
   requestedFocus,
   reveal,
@@ -177,7 +177,7 @@ export function FileTable() {
     return now && row < now.listing.length ? now.at(row) : undefined;
   };
 
-  // A folder opens, a texture or a model opens in the viewer; in a flat listing another file opens its folder, with it selected.
+  // A folder opens, a file with something to view opens in the viewer; in a flat listing another file opens its folder, with it selected.
   const open = (row: number) => {
     const target = rowAt(row);
     if (openViewer(row)) return;
@@ -629,7 +629,7 @@ function RowView(props: {
 export function RowMenu(props: { row: Row; flat: boolean }) {
   return (
     <>
-      <If when={hasThumbnail(props.row)}>
+      <If when={isViewable(props.row)}>
         <ShortcutItem label={t("viewer.open")} keys={t("viewer.key")} onSelect={viewSelected} />
         <MenuSeparator />
       </If>

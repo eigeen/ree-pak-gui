@@ -59,6 +59,8 @@ jobs:
 
       - name: Test
         run: |
+          cargo test --manifest-path crates/ree-rsz/Cargo.toml
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo test --manifest-path crates/ree-pak-browser/Cargo.toml
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo test --manifest-path crates/legacy-bridge/Cargo.toml

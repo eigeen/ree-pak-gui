@@ -156,24 +156,40 @@ impl FileLists {
             .map(Into::into))
     }
 
-    /// Bytes the downloaded lists take.
+    /// Where the types of a game's objects are downloaded from, `null` for a game REasy has none of.
+    pub fn types_url(game: String) -> Result<Option<String>, String> {
+        Ok(service(cache_root()?)?.types_url(&game).map(Into::into))
+    }
+
+    /// Whether the types of a game's objects are downloaded.
+    pub fn has_types(game: String) -> Result<bool, String> {
+        Ok(service(cache_root()?)?.has_types(&game))
+    }
+
+    /// Prepares a download of the types of a game's objects, or of a newer version of those that are there.
+    pub fn fetch_types(game: String) -> TypesFetch {
+        TypesFetch { game, cancel: core::CancellationToken::new() }
+    }
+
+    /// Bytes the downloaded lists and types take.
     pub async fn cache_size() -> Result<f64, String> {
         let root = cache_root()?;
         blocking(move || Ok(service(root)?.cache_size() as f64)).await.map_err(|error| error.to_string())?
     }
 
-    /// Removes the downloaded lists but the ones in `keep` (choice ids); resolves to the bytes freed.
-    pub async fn clear_cache(keep: Vec<String>) -> Result<f64, String> {
+    /// Removes the downloaded lists and types but the lists in `keep` (choice ids) and the types of `game`; resolves
+    /// to the bytes freed.
+    pub async fn clear_cache(keep: Vec<String>, game: Option<String>) -> Result<f64, String> {
         let root = cache_root()?;
         blocking(move || {
             let keep: Vec<&str> = keep.iter().map(String::as_str).collect();
-            Ok(service(root)?.clear_cache(&keep) as f64)
+            Ok(service(root)?.clear_cache(&keep, game.as_deref()) as f64)
         })
         .await
         .map_err(|error| error.to_string())?
     }
 
-    /// Where the lists are kept.
+    /// Where the lists and types are kept.
     pub fn cache_folder() -> Result<String, String> {
         Ok(cache_root()?.display().to_string())
     }
@@ -226,25 +242,63 @@ impl FileListFetch {
                 Err(error) => Err(error.to_string()),
             }
         });
-        while !task.is_finished() {
-            timer(Duration::from_millis(100)).await;
-            if !task.is_finished() {
-                let (done, total) = progress.status();
-                on_progress.post(ListProgress {
-                    bytes_done: done as f64,
-                    bytes_total: total.map(|size| size as f64),
-                });
-            }
-        }
-        task.await
-            .map_err(|error| error.to_string())?
-            .map(|list| list.map(|inner| Instance::new(ReadyList { inner })))
+        let list = follow(task, &progress, on_progress).await?;
+        Ok(list.map(|inner| Instance::new(ReadyList { inner })))
     }
 
     /// Cancels the load, including an in-flight network request.
     pub fn cancel(&self) {
         self.cancel.cancel();
     }
+}
+
+/// One cancellable download of types.
+#[class]
+pub struct TypesFetch {
+    game: String,
+    cancel: core::CancellationToken,
+}
+
+#[class]
+impl TypesFetch {
+    /// Runs the task; resolves to whether there are types that were not there before.
+    pub async fn run(this: Instance<Self>, #[args(p)] on_progress: Callback<ListProgress>) -> Result<bool, String> {
+        let (game, cancel) = this.with(|job| (job.game.clone(), job.cancel.clone()));
+        let root = cache_root()?;
+        let progress = Arc::new(core::Progress::default());
+        let counters = Arc::clone(&progress);
+        let task = runtime()?.spawn(async move {
+            match service(root)?.fetch_types(&game, &cancel, &counters).await {
+                Err(core::Error::Cancelled) => Ok(false),
+                result => result.map_err(|error| error.to_string()),
+            }
+        });
+        follow(task, &progress, on_progress).await
+    }
+
+    /// Cancels the download, including an in-flight network request.
+    pub fn cancel(&self) {
+        self.cancel.cancel();
+    }
+}
+
+/// Waits for a download, telling how far it is.
+async fn follow<T>(
+    task: tokio::task::JoinHandle<Result<T, String>>,
+    progress: &core::Progress,
+    on_progress: Callback<ListProgress>,
+) -> Result<T, String> {
+    while !task.is_finished() {
+        timer(Duration::from_millis(100)).await;
+        if !task.is_finished() {
+            let (done, total) = progress.status();
+            on_progress.post(ListProgress {
+                bytes_done: done as f64,
+                bytes_total: total.map(|size| size as f64),
+            });
+        }
+    }
+    task.await.map_err(|error| error.to_string())?
 }
 
 /// An open, ready local or cached list.
@@ -260,6 +314,11 @@ impl ReadyList {
     pub fn choice_id(&self) -> String {
         self.inner.choice_id.clone()
     }
+}
+
+/// The types of a game's objects, when they are downloaded.
+pub(super) fn types(game: &str) -> Option<Arc<ree_rsz::Types>> {
+    service(cache_root().ok()?).ok()?.types(game)
 }
 
 fn cache_root() -> Result<PathBuf, String> {

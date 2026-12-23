@@ -52,6 +52,7 @@ export:
   png: Export as PNG…
   glb: Export as glTF…
   fbx: Export as FBX…
+  json: Export as JSON…
   done: "Exported %{count} files (%{size})"
   cancelled: "Stopped after %{count} files (%{size})"
   doneSkipped: "Exported %{count} files (%{size}), skipped %{skipped}"
@@ -178,9 +179,11 @@ inspector:
   chunk: Chunk
   hash: Hash
   checksum: Checksum
+  types: Types
   overrides: Overridden versions
 viewer:
   label: Viewer
+  nothing: Nothing to view
   open: View
   key: Space
   close: Close
@@ -226,7 +229,7 @@ settings:
   updates: Updates
   checkForUpdates: Check for Updates
   storage: Storage
-  listCache: File name list cache
+  listCache: File list and type cache
   listCacheFreed: "Freed %{size}"
   clearListCache: Clear
   audioCache: Audio preview cache
@@ -263,12 +266,31 @@ contents:
   materials: "Materials"
   motions: "Animations"
   references: "References"
+  objects: "Objects"
+  changed: "This type differs from the game's version; values may be wrong"
+  changedCount: "%{count} objects have types that differ from the game's version; values may be wrong"
+  unread: "This object could not be read"
+  unreadCount: "%{count} objects could not be read"
+  typesOffer: "Download type definitions to view objects"
+  typesSource: "Source: %{source}"
+  typesDownload: "Download"
+  typesDownloading: "Downloading type definitions"
+  typesFailed: "Download failed"
   search: "Search"
   none: "No matches"
   language: "Language"
   shader: "Shader"
   parameters: "Parameters"
   missing: "Not in the opened files"
+  previous: "Previous Match"
+  next: "Next Match"
+  copy: "Copy"
+  copyValue: "Copy Value"
+  copyBlock: "Copy Block"
+  openFile: "Go to File"
+  openObject: "Go to Object"
+  foldAll: "Collapse All"
+  unfoldAll: "Expand All"
 motion:
   title: "Animation"
   searchFiles: "Search animation files"

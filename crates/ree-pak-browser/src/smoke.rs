@@ -157,3 +157,94 @@ fn real_model() {
         );
     }
 }
+
+/// Reads the objects of every scene, prefab and user data. Set REE_TYPES to a dump of the game's types.
+#[test]
+#[ignore = "requires REE_GAME, REE_LIST and REE_TYPES"]
+fn real_objects() {
+    use objects::{Text, doubts};
+    use ree_rsz::Types;
+    use std::sync::{Arc, Mutex, atomic::{AtomicUsize, Ordering::Relaxed}};
+    let a = sample();
+    let start = Instant::now();
+    let mut types = Types::read(&std::fs::read(std::env::var_os("REE_TYPES").unwrap()).unwrap()).unwrap();
+    println!("types {:?}", start.elapsed());
+    let start = Instant::now();
+    types.read_enums(&std::fs::read(std::env::var_os("REE_ENUMS").unwrap()).unwrap()).unwrap();
+    println!("types' enums {:?}", start.elapsed());
+    let types = Arc::new(types);
+    // Values of enums, those with a name.
+    let named = [const { AtomicUsize::new(0) }; 2];
+    let files: Vec<_> = (0..a.tree().nodes.len() as u32)
+        .filter(|&id| !a.tree().get(id).is_dir())
+        .filter(|&id| [".user.", ".pfb.", ".scn."].iter().any(|kind| a.tree().get(id).name.contains(kind)))
+        .collect();
+    let next = AtomicUsize::new(0);
+    // Files, those not read, those with objects unread, those changed, objects, objects unread.
+    let counts = [const { AtomicUsize::new(0) }; 6];
+    // Bytes of all as text, the most lines of one.
+    let written = [const { AtomicUsize::new(0) }; 2];
+    let bad = Mutex::new(Vec::new());
+    let left = Mutex::new(std::collections::BTreeMap::new());
+    let slowest = Mutex::new((std::time::Duration::ZERO, String::new()));
+    let start = Instant::now();
+    std::thread::scope(|scope| {
+        for _ in 0..8 {
+            scope.spawn(|| {
+                while let Some(&id) = files.get(next.fetch_add(1, Relaxed)) {
+                    if start.elapsed().as_secs() > 50 {
+                        break;
+                    }
+                    let began = Instant::now();
+                    let contents = a.contents(id, || Some(Arc::clone(&types)));
+                    counts[0].fetch_add(1, Relaxed);
+                    let Ok(contents::Contents::Objects(Some(objects), _)) = contents else {
+                        counts[1].fetch_add(1, Relaxed);
+                        bad.lock().unwrap().push(format!("not read {}", a.path(id)));
+                        continue;
+                    };
+                    let (changed, unread) = doubts(&objects);
+                    for fields in objects.iter().filter(|object| !object.is_changed()).filter_map(|object| object.fields()) {
+                        for (index, value) in fields.indices().map(|index| (index, objects.value(index))) {
+                            let indices = value.as_array().map_or(index..index + 1, |array| array.indices());
+                            for index in indices.filter(|&index| objects.enum_type(index).is_some()) {
+                                named[0].fetch_add(1, Relaxed);
+                                named[1].fetch_add(objects.enum_name(index).is_some() as usize, Relaxed);
+                            }
+                        }
+                    }
+                    let text = Text::new(&objects);
+                    written[0].fetch_add(text.text.len(), Relaxed);
+                    written[1].fetch_max(text.text.lines().count(), Relaxed);
+                    if unread == 0 && objects.left() > 0 {
+                        *left.lock().unwrap().entry((objects.left().min(64), changed > 0)).or_insert(0) += 1;
+                        if objects.left() > 15 {
+                            bad.lock().unwrap().push(format!("{} left, {changed} changed {}", objects.left(), a.path(id)));
+                        }
+                    }
+                    counts[2].fetch_add((unread > 0) as usize, Relaxed);
+                    counts[3].fetch_add((changed > 0) as usize, Relaxed);
+                    counts[4].fetch_add(objects.len(), Relaxed);
+                    counts[5].fetch_add(unread, Relaxed);
+                    if unread > 0 {
+                        bad.lock().unwrap().push(format!("{unread}/{} unread, {changed} changed {}", objects.len(), a.path(id)));
+                    }
+                    let took = began.elapsed();
+                    let mut slowest = slowest.lock().unwrap();
+                    if took > slowest.0 {
+                        *slowest = (took, a.path(id));
+                    }
+                }
+            });
+        }
+    });
+    let counts = counts.map(AtomicUsize::into_inner);
+    println!("{} files listed; read, failed, with unread, with changed, objects, unread: {counts:?} in {:?}", files.len(), start.elapsed());
+    println!("files' numbers of enums, those named {named:?}");
+    println!("text of all files, most lines {written:?}");
+    println!("slowest {:?}", slowest.into_inner().unwrap());
+    println!("files with bytes left, by how many and whether changed: {:?}", left.into_inner().unwrap());
+    let bad = bad.into_inner().unwrap();
+    bad.iter().filter(|line| line.contains(" left,")).chain(&bad).take(30).for_each(|line| println!("{line}"));
+    assert_eq!(counts[1], 0);
+}

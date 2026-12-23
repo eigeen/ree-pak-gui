@@ -140,8 +140,16 @@ pub struct ArchiveNaming {
     pub total_files: f64,
 }
 
+/// Whether `node` opens in the viewer: a texture, a model, sound, or a file whose contents are listed.
+fn is_viewable(archive: &browser::Archive, node: u32) -> bool {
+    archive.is_texture(node) || archive.is_model(node) || archive.is_sound_bank(node) || archive.has_contents(node)
+}
+
 #[class]
 impl Archive {
+    /// Whether this file opens in the viewer.
+    pub fn is_viewable(&self, node: u32) -> bool { is_viewable(&self.inner, node) }
+
     /// Whether this file has a versioned mesh extension.
     pub fn is_model(&self, node: u32) -> bool { self.inner.is_model(node) }
 
@@ -308,10 +316,11 @@ impl Archive {
             .await.map_err(|error| error.to_string())?
     }
 
-    /// Reads the whole of file `node` for what it lists: messages, materials, motions, or the files it names.
-    pub async fn contents(this: Instance<Self>, node: u32) -> Result<contents::Contents, String> {
+    /// Reads the whole of file `node` for what it lists: messages, materials, motions, objects, or the files it names.
+    /// Objects are read by the downloaded types of `game`.
+    pub async fn contents(this: Instance<Self>, node: u32, game: Option<String>) -> Result<contents::Contents, String> {
         let archive = this.with(|archive| Arc::clone(&archive.inner));
-        blocking(move || contents::Contents::read(&archive, node)).await.map_err(|error| error.to_string())?
+        blocking(move || contents::Contents::read(archive, node, || file_lists::types(&game?))).await.map_err(|error| error.to_string())?
     }
 
     /// Decodes texture `node` at its largest mip within `maxSize` pixels a side, from its streamed copy when that is
@@ -357,8 +366,8 @@ pub struct Listing {
 }
 
 impl Listing {
-    /// Whether `node` has a thumbnail and opens in the viewer: a texture or a model.
-    fn is_viewable(&self, node: u32) -> bool {
+    /// Whether `node` has a thumbnail: a texture or a model.
+    fn has_thumbnail(&self, node: u32) -> bool {
         self.archive.is_texture(node) || self.archive.is_model(node)
     }
 }
@@ -534,14 +543,14 @@ impl Listing {
                 continue;
             }
             files += 1;
-            shown += u32::from(self.is_viewable(node));
+            shown += u32::from(self.has_thumbnail(node));
         }
         if files == 0 { 0.0 } else { f64::from(shown) / f64::from(files) }
     }
 
-    /// The rows that are textures or models, in order: what the viewer steps through.
+    /// The rows of files that open in the viewer, in order: what it steps through.
     pub fn viewable_rows(&self) -> Vec<u32> {
-        (0..self.nodes.len() as u32).filter(|&index| self.is_viewable(self.nodes[index as usize])).collect()
+        (0..self.nodes.len() as u32).filter(|&index| is_viewable(&self.archive, self.nodes[index as usize])).collect()
     }
 
     /// Whether the selection holds a texture or a folder, which may: what an export as PNG writes.
@@ -560,6 +569,14 @@ impl Listing {
         })
     }
 
+    /// Whether the selection holds a scene, a prefab, user data or a folder, which may: what an export as JSON writes.
+    pub fn selection_has_objects(&self) -> bool {
+        self.selection.iter().any(|index| {
+            let node = self.nodes[index];
+            self.archive.is_dir(node) || self.archive.is_objects(node)
+        })
+    }
+
     /// Freezes the selected rows for a later call to `scan` and `run`.
     pub fn export_selection(&self, layout: ExportLayout, format: Option<ExportFormat>) -> Export {
         Export {
@@ -569,6 +586,7 @@ impl Listing {
             options: browser::ExportOptions { layout: layout.into(), format: format.unwrap_or_default().into(), ..Default::default() },
             conflicts: Arc::default(),
             progress: Arc::default(),
+            game: None,
         }
     }
 }
@@ -606,6 +624,8 @@ pub enum ExportFormat {
     Glb,
     /// The same as FBX.
     Fbx,
+    /// Scenes, prefabs and user data only, each as JSON; needs `readBy`.
+    Json,
 }
 
 impl From<ExportFormat> for browser::ExportFormat {
@@ -616,6 +636,7 @@ impl From<ExportFormat> for browser::ExportFormat {
             ExportFormat::Dds => browser::ExportFormat::Dds,
             ExportFormat::Glb => browser::ExportFormat::Glb,
             ExportFormat::Fbx => browser::ExportFormat::Fbx,
+            ExportFormat::Json => browser::ExportFormat::Json,
         }
     }
 }
@@ -686,6 +707,8 @@ pub struct Export {
     /// What the last `scan` found, which `run`'s `skip` indexes.
     conflicts: Arc<Vec<browser::ExportConflict>>,
     progress: Arc<browser::ExportProgress>,
+    /// Whose downloaded types objects are read by.
+    game: Option<String>,
 }
 
 /// How often a running export reports its progress.
@@ -714,6 +737,11 @@ impl Export {
         })
         .await
         .map_err(|error| error.to_string())
+    }
+
+    /// Reads objects by the downloaded types of `game`.
+    pub fn read_by(&mut self, game: String) {
+        self.game = Some(game);
     }
 
     /// Writes the other parts too.
@@ -769,7 +797,8 @@ impl Export {
         skip: Vec<u32>,
         #[args(status)] on_progress: Callback<ExportStatus>,
     ) -> Result<ExportSummary, String> {
-        let (archive, nodes, selection, options, progress) = this
+        let game = this.with(|export| export.game.clone());
+        let (archive, nodes, selection, mut options, progress) = this
             .with_mut(|export| {
                 export.selection.take().map(|selection| {
                     let mut kept = vec![false; export.conflicts.len()];
@@ -790,7 +819,10 @@ impl Export {
         let counters = Arc::clone(&progress);
         let target = dest.clone();
         let task =
-            blocking(move || archive.export(selection.iter().map(|index| nodes[index]), &target, &options, &counters));
+            blocking(move || {
+                options.types = game.and_then(|game| file_lists::types(&game));
+                archive.export(selection.iter().map(|index| nodes[index]), &target, &options, &counters)
+            });
         while !task.is_finished() {
             timer(PROGRESS_INTERVAL).await;
             if !task.is_finished() {

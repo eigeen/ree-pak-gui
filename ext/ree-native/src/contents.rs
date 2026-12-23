@@ -1,12 +1,17 @@
-//! What the inspector lists of a file: its messages, materials, motions, or the files it names.
+//! What the inspector lists of a file: its messages, materials, motions, objects, or the files it names.
 use super::*;
-use browser::contents::{Contents as Source, Reference};
+use browser::{
+    contents::{Contents as Source, Reference},
+    objects,
+};
+use ree_rsz::{Objects, Types};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
 pub enum ContentKind {
     Messages,
     Materials,
     Motions,
+    Objects,
     References,
 }
 
@@ -58,15 +63,176 @@ pub struct MotionRow {
     pub seconds: f64,
 }
 
+/// Lines of a text that fold into the first of them.
+#[derive(Debug, Clone, JsObject)]
+pub struct ObjectFold {
+    pub start_line: u32,
+    pub end_line: u32,
+}
+
+/// A line of an object to be careful about.
+#[derive(Debug, Clone, JsObject)]
+pub struct ObjectDoubt {
+    pub line: u32,
+    /// Whether it could not be read; otherwise the game has another version of its type, by which its fields can be wrong.
+    pub unread: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum ObjectMarkKind {
+    /// A field's name, or a game object's.
+    Name,
+    Type,
+    Enum,
+    Guid,
+    /// Leads to a file of the archive.
+    File,
+    /// Names a file the archive does not have.
+    Missing,
+    /// Leads to an object written on another line.
+    Object,
+}
+
+/// Text on a line of objects that means more than its syntax tells.
+#[derive(Debug, Clone, JsObject)]
+pub struct ObjectMark {
+    pub line: u32,
+    pub start: u32,
+    pub end: u32,
+    pub kind: ObjectMarkKind,
+    /// The path or the name it stands for, of a file or an object.
+    pub target: Option<String>,
+}
+
+/// More about a line of objects than it says.
+#[derive(Debug, Clone, JsObject)]
+pub struct ObjectDetails {
+    /// The value as such, without quotes; `null` for what has parts.
+    pub value: Option<String>,
+    /// The full name of the object's type, or of the enum the number is of.
+    pub type_name: Option<String>,
+    /// The number, when the line has its name.
+    pub number: Option<String>,
+    pub file: Option<FileReference>,
+    pub guid: Option<String>,
+    /// `#rrggbbaa`.
+    pub color: Option<String>,
+    /// The line with the object, which this one only names.
+    pub written_at: Option<u32>,
+    /// What in the line leads there, or to the file.
+    pub link: Option<ObjectMark>,
+}
+
+/// The objects of a file as text, with what each line stands for.
+#[class]
+pub struct ObjectText {
+    inner: objects::Text,
+    objects: Arc<Objects>,
+    archive: Arc<browser::Archive>,
+    path: String,
+}
+
+impl ObjectText {
+    fn mark(&self, mark: &objects::Mark, is_there: bool) -> ObjectMark {
+        let kind = match mark.kind {
+            objects::MarkKind::Name => ObjectMarkKind::Name,
+            objects::MarkKind::Type => ObjectMarkKind::Type,
+            objects::MarkKind::Enum => ObjectMarkKind::Enum,
+            objects::MarkKind::Guid => ObjectMarkKind::Guid,
+            objects::MarkKind::File if is_there => ObjectMarkKind::File,
+            objects::MarkKind::File => ObjectMarkKind::Missing,
+            objects::MarkKind::Object => ObjectMarkKind::Object,
+        };
+        let leads = matches!(mark.kind, objects::MarkKind::File | objects::MarkKind::Object);
+        ObjectMark { line: mark.line, start: mark.start, end: mark.end, kind, target: leads.then(|| self.inner.marked(mark)) }
+    }
+}
+
+#[class]
+impl ObjectText {
+    /// Each value on its line, a comment after it where there is more to say.
+    #[getter]
+    pub fn text(&self) -> String {
+        self.inner.text.clone()
+    }
+
+    /// The first `limit` marks from line `from` on.
+    pub fn marks(&self, from: u32, limit: u32) -> Vec<ObjectMark> {
+        // Many lines can name the same file.
+        let mut there = std::collections::HashMap::new();
+        let mark = |mark: &objects::Mark| {
+            let is_there = mark.kind != objects::MarkKind::File || {
+                let path = self.inner.marked(mark);
+                *there.entry(path).or_insert_with_key(|path| self.archive.named(&self.path, path).node.is_some())
+            };
+            self.mark(mark, is_there)
+        };
+        let first = self.inner.marks.partition_point(|mark| mark.line < from);
+        self.inner.marks[first..].iter().take(limit as usize).map(mark).collect()
+    }
+
+    /// The lines that fold into the first of them.
+    pub fn folds(&self) -> Vec<ObjectFold> {
+        self.inner.folds.iter().map(|fold| ObjectFold { start_line: fold.start, end_line: fold.end }).collect()
+    }
+
+    /// The folds of components.
+    pub fn components(&self) -> Vec<ObjectFold> {
+        let components = self.inner.folds.iter().filter(|fold| fold.is_component);
+        components.map(|fold| ObjectFold { start_line: fold.start, end_line: fold.end }).collect()
+    }
+
+    /// The lines to be careful about.
+    pub fn doubts(&self) -> Vec<ObjectDoubt> {
+        self.inner.doubts.iter().map(|doubt| ObjectDoubt { line: doubt.line, unread: doubt.is_unread }).collect()
+    }
+
+    /// `null` for a line that only closes others.
+    pub fn details(&self, line: u32) -> Option<ObjectDetails> {
+        let details = self.inner.details(&self.objects, line)?;
+        Some(ObjectDetails {
+            value: details.value,
+            type_name: details.type_name,
+            number: details.number,
+            link: details.link.map(|mark| self.mark(&mark, details.path.as_deref().is_none_or(|path| self.archive.named(&self.path, path).node.is_some()))),
+            file: details.path.map(|path| (&self.archive.named(&self.path, &path)).into()),
+            guid: details.guid.map(|guid| guid.to_string()),
+            color: details.color.map(|[r, g, b, a]| format!("#{r:02x}{g:02x}{b:02x}{a:02x}")),
+            written_at: details.written_at,
+        })
+    }
+}
+
+/// How many objects to be careful about.
+#[derive(Debug, Clone, JsObject)]
+pub struct ObjectDoubts {
+    pub changed: u32,
+    pub unread: u32,
+}
+
 /// A file's contents, read once; lists of the other kinds are empty.
 #[class]
 pub struct Contents {
     source: Source,
+    archive: Arc<browser::Archive>,
+    path: String,
+    needs_types: bool,
 }
 
 impl Contents {
-    pub(super) fn read(archive: &browser::Archive, node: u32) -> Result<Self, String> {
-        Ok(Self { source: archive.contents(node).map_err(|error| error.to_string())? })
+    pub(super) fn read(archive: Arc<browser::Archive>, node: u32, types: impl FnOnce() -> Option<Arc<Types>>) -> Result<Self, String> {
+        let mut needs_types = false;
+        let asked = || {
+            let types = types();
+            needs_types = types.is_none();
+            types
+        };
+        let source = archive.contents(node, asked).map_err(|error| error.to_string())?;
+        Ok(Self { source, path: archive.path(node), archive, needs_types })
+    }
+
+    fn objects(&self) -> Option<&Arc<Objects>> {
+        if let Source::Objects(objects, _) = &self.source { objects.as_ref() } else { None }
     }
 }
 
@@ -79,20 +245,28 @@ impl Contents {
             Source::Messages(_) => ContentKind::Messages,
             Source::Materials(_) => ContentKind::Materials,
             Source::Motions(_) => ContentKind::Motions,
-            Source::References(_) => ContentKind::References,
+            Source::Objects(Some(_), _) => ContentKind::Objects,
+            Source::Objects(None, _) | Source::References(_) => ContentKind::References,
         }
     }
 
-    /// How many messages, materials, motions or references.
+    /// How many messages, materials, motions, objects or references.
     #[getter]
     pub fn count(&self) -> u32 {
         let count = match &self.source {
             Source::Messages(file) => file.messages.len(),
             Source::Materials(materials) => materials.len(),
             Source::Motions(motions) => motions.len(),
-            Source::References(references) => references.len(),
+            Source::Objects(Some(objects), _) => objects.len(),
+            Source::Objects(None, references) | Source::References(references) => references.len(),
         };
         count as u32
+    }
+
+    /// Whether it holds objects there are no types to read by.
+    #[getter]
+    pub fn needs_types(&self) -> bool {
+        self.needs_types
     }
 
     /// The engine's numbers of the languages messages are in.
@@ -152,6 +326,24 @@ impl Contents {
 
     /// The files named in this one, in the order they come.
     pub fn references(&self) -> Vec<FileReference> {
-        if let Source::References(references) = &self.source { references.iter().map(Into::into).collect() } else { Vec::new() }
+        match &self.source {
+            Source::References(references) | Source::Objects(_, references) => references.iter().map(Into::into).collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// The objects as text; `null` for other contents.
+    pub async fn object_text(this: Instance<Self>) -> Result<Option<Instance<ObjectText>>, String> {
+        let (objects, archive, path) = this.with(|contents| (contents.objects().cloned(), Arc::clone(&contents.archive), contents.path.clone()));
+        let Some(objects) = objects else { return Ok(None) };
+        let text = blocking(move || ObjectText { inner: objects::Text::new(&objects), objects, archive, path }).await.map_err(|error| error.to_string())?;
+        Ok(Some(Instance::new(text)))
+    }
+
+    /// Those whose fields can be wrong, or could not be read.
+    #[getter]
+    pub fn doubts(&self) -> ObjectDoubts {
+        let (changed, unread) = self.objects().map_or((0, 0), |objects| objects::doubts(objects));
+        ObjectDoubts { changed: changed as u32, unread: unread as u32 }
     }
 }

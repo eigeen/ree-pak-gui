@@ -26,7 +26,7 @@ pub fn references(data: &[u8]) -> Vec<String> {
 }
 
 /// Folders, then a name with a kind: `Character/ch/ch53_000/ch53_000.mesh`.
-fn is_path(text: &str) -> bool {
+pub fn is_path(text: &str) -> bool {
     let Some((folder, name)) = text.rsplit_once(['/', '\\']) else { return false };
     let Some((stem, kind)) = name.rsplit_once('.') else { return false };
     !folder.is_empty()

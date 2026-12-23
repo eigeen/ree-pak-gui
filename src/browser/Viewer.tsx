@@ -1,6 +1,6 @@
-// The viewer over the browser: one texture or model at a time, stepping through the listing's with the arrows. A texture
-// is zoomed with the wheel around the pointer and dragged to pan, a larger mip decoded as it zooms in; a model is
-// turned as in the inspector.
+// The viewer over the browser: one file at a time, stepping through the listing's with the arrows. A texture is zoomed
+// with the wheel around the pointer and dragged to pan, a larger mip decoded as it zooms in; a model is turned as in the
+// inspector; the contents of other files are listed.
 import { cleanup, effect, keymap, reduceMotion, resource, signal, Text, untracked, View, type ViewRef } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import { windowState } from "nsh/desktop";
@@ -13,6 +13,7 @@ import { Controls, TopBar } from "../ui/chrome";
 import { ToolbarButton } from "../ui/toolbar";
 import { Segmented } from "../ui/segmented";
 import { closeViewer, currentArchive, currentListing, stepViewer, viewerState } from "../store";
+import { ContentsStage } from "./ContentsStage";
 import { ModelStage } from "./ModelView";
 
 /** The channels a texture shows as, as `Texture.channels` names them. */
@@ -44,10 +45,16 @@ export function Viewer() {
   };
   effect(() => {
     host?.focus();
-    return keymap.bind(
-      { escape: closeViewer, space: closeViewer, left: () => stepViewer(-1), right: () => stepViewer(1) },
+    // Escape closes it from a field or a text in it, too.
+    const close = keymap.bind({ escape: closeViewer });
+    const others = keymap.bind(
+      { space: closeViewer, left: () => stepViewer(-1), right: () => stepViewer(1) },
       { when: "notEditing" },
     );
+    return () => {
+      close();
+      others();
+    };
   });
   return (
     <View
@@ -66,7 +73,11 @@ export function Viewer() {
         <Text class="flex-1 ps-3 text-xs text-subtle">{`${state().index + 1} / ${state().count}`}</Text>
       </TopBar>
       <View class="flex-1">
-        <If when={row()?.kind === "mesh"} else={<TextureStage node={row()?.node ?? null} />}>
+        <If when={row()?.kind === "mesh"} else={
+          <If when={row() && row()!.kind !== "tex"} else={<TextureStage node={row()?.node ?? null} />}>
+            <ContentsStage node={row()!.node} />
+          </If>
+        }>
           <ModelStage node={row()!.node} />
         </If>
         <StepButton side="start" disabled={state().index === 0} onPress={() => stepViewer(-1)} />

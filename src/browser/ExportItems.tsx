@@ -1,12 +1,12 @@
 // The ways to export the selection, as menu rows with their shortcuts: from the selected items (each lands at the
-// folder's top), with their full archive paths, its textures as PNG or DDS images, or
-// its models as glTF or FBX. The toolbar's export menu and a row's context menu share them.
+// folder's top), with their full archive paths, its textures as PNG or DDS images,
+// its models as glTF or FBX, or its scenes, prefabs and user data as JSON. The toolbar's export menu and a row's context menu share them.
 import { platform, Text, View } from "nsh";
 import { t } from "nsh/i18n";
 
 import { MenuItem, MenuShortcut } from "@/components/ui/menu";
 import { Vgmstream } from "ree-native";
-import { exportBanks, selectionIsBanks, exportSelection, isExporting, selectionHasModels, selectionHasTextures } from "../store";
+import { exportBanks, selectionIsBanks, exportSelection, isExporting, selectionHasModels, selectionHasObjects, selectionHasTextures } from "../store";
 
 /** A shortcut as the platform writes it: `Ctrl+Shift+E`, or `⇧⌘E` on a Mac. */
 export function shortcutLabel(key: string, shift = false) {
@@ -31,6 +31,9 @@ export function ExportItems() {
       <If when={selectionHasModels()}>
         <ShortcutItem label={t("export.glb")} disabled={isExporting()} onSelect={() => void exportSelection("selection", "glb")} />
         <ShortcutItem label={t("export.fbx")} disabled={isExporting()} onSelect={() => void exportSelection("selection", "fbx")} />
+      </If>
+      <If when={selectionHasObjects()}>
+        <ShortcutItem label={t("export.json")} disabled={isExporting()} onSelect={() => void exportSelection("selection", "json")} />
       </If>
       <If when={selectionIsBanks()}>
         <ShortcutItem label={t("sound.banksWav")} disabled={isExporting() || Vgmstream.status() === "missing"} onSelect={() => void exportBanks("wav")} />

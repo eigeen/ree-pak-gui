@@ -53,7 +53,11 @@
       "raised": "#ffffff",
       "place": "#ffffff",
       "selected": "#5466e024",
-      "accent-text": "#4556cf"
+      "accent-text": "#4556cf",
+      "code-name": "#0b5c9e",
+      "code-type": "#0f766e",
+      "code-enum": "#a3407f",
+      "code-guid": "#8a5a00"
     },
     "dark": {
       "background": "#232325",
@@ -96,7 +100,11 @@
       "raised": "#ffffff24",
       "place": "#ffffff1c",
       "selected": "#a5b4fc33",
-      "accent-text": "#b9c4fd"
+      "accent-text": "#b9c4fd",
+      "code-name": "#9cc7ee",
+      "code-type": "#5eead4",
+      "code-enum": "#f0a6d2",
+      "code-guid": "#e5c07b"
     }
   }
 }

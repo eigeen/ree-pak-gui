@@ -1,15 +1,17 @@
-//! Filename list catalog, cache, and install-directory detection.
+//! Filename list catalog, cache, and install-directory detection, and the types of a game's objects.
 
 mod cache;
 mod catalog;
 #[cfg(test)]
 mod tests;
+mod types;
 
 use std::io::{self, BufRead};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
+use ree_rsz::Types;
 use reqwest::{StatusCode, Url};
 pub use tokio_util::sync::CancellationToken;
 
@@ -35,6 +37,8 @@ pub enum Error {
     Json(#[from] serde_json::Error),
     #[error("filename list contains no paths")]
     EmptyList,
+    #[error("the server returned something else than types")]
+    NotTypes,
     #[error("filename list cache disappeared")]
     MissingCache,
     #[error("cancelled")]
@@ -93,6 +97,10 @@ impl ReadyList {
 pub struct FileLists {
     cache: Cache,
     indexes: [IndexSource; 2],
+    /// The folder of the types and enums.
+    data: Url,
+    /// The types read last, by where they come from.
+    types: Mutex<Option<(Url, Arc<Types>)>>,
 }
 
 struct IndexSource {
@@ -113,6 +121,8 @@ impl FileLists {
     fn with_sources(root: PathBuf, ours: Url, content_editor: Url) -> Result<Self, Error> {
         Ok(Self {
             cache: Cache::new(root)?,
+            data: types::DATA.parse().expect("built-in URL"),
+            types: Mutex::new(None),
             indexes: [
                 IndexSource {
                     source: Source::Ours,
@@ -197,16 +207,17 @@ impl FileLists {
         }
     }
 
-    /// Bytes the downloaded lists take on disk.
+    /// Bytes the downloaded lists and types take on disk.
     pub fn cache_size(&self) -> u64 {
-        self.cache.lists_size()
+        self.cache.removable_size()
     }
 
-    /// Removes the downloaded lists but those named in `keep` (the lists in use), which are fetched again when next
-    /// needed; returns the bytes freed. Local lists and the catalogs stay.
-    pub fn clear_cache(&self, keep: &[&str]) -> u64 {
-        let keep: Vec<Url> = keep.iter().filter_map(|id| remote_url(id)).collect();
-        self.cache.remove_lists(&keep)
+    /// Removes the downloaded lists and types but the lists in `keep` and the types of `game` (the ones in use), which
+    /// are fetched again when next needed; returns the bytes freed. Local lists and the catalogs stay.
+    pub fn clear_cache(&self, keep: &[&str], game: Option<&str>) -> u64 {
+        let types = game.into_iter().flat_map(|game| self.type_urls(game));
+        let keep: Vec<Url> = keep.iter().filter_map(|id| remote_url(id)).chain(types).collect();
+        self.cache.remove_all_but(&keep)
     }
 
     fn cached_index(&self, url: &Url) -> Option<catalog::Index> {

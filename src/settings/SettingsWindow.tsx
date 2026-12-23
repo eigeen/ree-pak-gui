@@ -138,7 +138,7 @@ function DecoderGroup() {
 }
 
 /** Where the app keeps its files, which the user can move elsewhere, and each cache: its size, a way to free it, its
- * folder. Clearing the lists keeps the one in use. */
+ * folder. Clearing the lists and types keeps those in use. */
 function StorageGroup() {
   const size = signal<number | null>(null);
   const freed = signal<number | null>(null);
@@ -148,7 +148,7 @@ function StorageGroup() {
     clearing.set(true);
     try {
       const bytes = await clearListCache(currentArchive()?.naming.choiceId ?? null);
-      // Only the list in use was there: the size says it all.
+      // Only those in use were there: the size says it all.
       freed.set(bytes > 0 ? bytes : null);
       size.set(await FileLists.cacheSize());
     } catch (error) {
