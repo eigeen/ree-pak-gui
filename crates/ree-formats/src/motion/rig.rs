@@ -1,8 +1,8 @@
 //! A mesh's bones, ready to be posed.
 use super::Motion;
 use crate::{
+    Bone,
     math::{Local, Matrix, local, multiply},
-    preview::Bone,
 };
 
 pub struct Rig {
@@ -24,7 +24,7 @@ impl Bound {
         self.channels.iter().flatten().count()
     }
 
-    pub(crate) fn channel(&self, bone: usize) -> Option<&super::Channel> {
+    pub fn channel(&self, bone: usize) -> Option<&super::Channel> {
         Some(&self.motion.channels[self.channels[bone]?])
     }
 }

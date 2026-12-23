@@ -20,6 +20,8 @@ export interface Settings {
   bookmarks: Record<string, string[]>;
   /** What an export does about the files' other parts, plain or `streaming`, outside the selection. */
   otherParts: OtherPartsChoice;
+  /** The sidebar lists the game's categories under their title. */
+  categoriesOpen: boolean;
 }
 
 const KEY = "settings";
@@ -31,6 +33,7 @@ const DEFAULTS: Settings = {
   thumbnails: "medium",
   bookmarks: {},
   otherParts: "ask",
+  categoriesOpen: false,
 };
 
 const current = signal<Settings>(DEFAULTS);

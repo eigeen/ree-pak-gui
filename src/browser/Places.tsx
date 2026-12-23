@@ -6,9 +6,10 @@ import { menuPopup, MenuItem, MenuSeparator } from "@/components/ui/menu";
 import { Button, ContextMenu } from "nsh/base";
 import { t } from "nsh/i18n";
 
-import { Folder, Icon, type IconSource } from "@/lib/ui/icons";
+import { ChevronDown, ChevronRight, Folder, Icon, type IconSource } from "@/lib/ui/icons";
 import { bookmarks, toggleBookmark } from "../bookmarks";
 import { categories, categoriesFromSource, CATEGORY_SOURCE } from "../categories";
+import { settings, updateSettings } from "../settings/store";
 import { Package } from "../ui/glyphs";
 import { glides } from "../ui/motion";
 import {
@@ -28,8 +29,8 @@ const ROW = 32;
 const PITCH = ROW + 2;
 /** The title over a section. */
 const TITLE = 36;
-/** The height of a section of `rows` folders, which is not there without any. */
-const section = (rows: number) => (rows > 0 ? TITLE + rows * PITCH : 0);
+/** The height of a section of `rows` folders under its title. */
+const section = (rows: number) => TITLE + rows * PITCH;
 /** How far the pointer moves up or down before a press becomes a drag. */
 const SLOP = 4;
 
@@ -75,23 +76,27 @@ export function Places() {
     else drag.set(null);
   };
 
+  const open = () => settings().categoriesOpen;
+  /** The categories listed: none while the section is folded. */
+  const listed = () => (open() ? categories() : []);
+
   /** Where the mark of the place on screen is; a search is none of the places. */
   let last = 0;
   const mark = () => {
     const pak = shown();
     const folder = currentFolder();
-    const preset = categories().map(({ node }) => node);
+    const preset = listed().map(({ node }) => node);
     const kept = bookmarks();
-    const keptTop = PITCH + section(preset.length);
-    if (pak != null) last = keptTop + section(kept.length) + TITLE + pak * PITCH + offset(pak);
+    const keptTop = PITCH + (categories().length > 0 ? section(preset.length) : 0);
+    if (pak != null) last = keptTop + (kept.length > 0 ? section(kept.length) : 0) + TITLE + pak * PITCH + offset(pak);
     else if (folder != null) {
       if (preset.includes(folder)) last = PITCH + TITLE + preset.indexOf(folder) * PITCH;
       else last = kept.includes(folder) ? keptTop + TITLE + kept.indexOf(folder) * PITCH : 0;
     }
     return last;
   };
-  /** The folder on screen is one of the categories; its bookmark, if any, is then not the marked row. */
-  const inCategory = () => categories().some(({ node }) => node === currentFolder());
+  /** The folder on screen is one of the categories listed; its bookmark, if any, is then not the marked row. */
+  const inCategory = () => listed().some(({ node }) => node === currentFolder());
   const marked = () => shown() != null || currentFolder() != null;
 
   return (
@@ -111,7 +116,15 @@ export function Places() {
         <View style={{ height: PITCH - ROW }} />
         <If when={categories().length > 0}>
           <View class="flex-row items-end justify-between px-2.5 pb-1.5" style={{ height: TITLE }}>
-            <Text class="text-xs text-subtle">{t("categories.title")}</Text>
+            <Button
+              accessibilityLabel={t("categories.title")}
+              accessibilityState={{ expanded: open() }}
+              class="flex-1 flex-row items-center gap-1"
+              onPress={() => updateSettings({ categoriesOpen: !open() })}
+            >
+              <Text class="text-xs text-subtle hover:text-foreground">{t("categories.title")}</Text>
+              <Icon icon={open() ? ChevronDown : ChevronRight} size={12} tint={token("subtle") as string} />
+            </Button>
             <If when={categoriesFromSource()}>
               <Button accessibilityLabel={CATEGORY_SOURCE.name} tooltip={CATEGORY_SOURCE.url} onPress={() => void openUrl(CATEGORY_SOURCE.url)}>
                 <Text class="text-xs text-subtle hover:text-foreground">{CATEGORY_SOURCE.name}</Text>
@@ -119,7 +132,7 @@ export function Places() {
             </If>
           </View>
         </If>
-        <Each of={categories()}>
+        <Each of={listed()}>
           {(category) => (
             <View style={{ height: PITCH }}>
               <PlaceRow

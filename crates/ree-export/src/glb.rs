@@ -6,12 +6,8 @@ use std::{
 
 use serde_json::{Map, Value, json};
 
-use super::{Animation, Textures, triangles, unit};
-use crate::{
-    math::local,
-    motion::Track,
-    preview::{AlbedoAlpha, PreviewModel},
-};
+use crate::{Animation, Textures, triangles, unit};
+use ree_formats::{AlbedoAlpha, PreviewBounds, PreviewModel, math::local, motion::Track};
 
 const FLOAT: u32 = 5126;
 const U32: u32 = 5125;
@@ -64,7 +60,7 @@ pub fn write_glb(model: &PreviewModel, textures: &Textures, animations: &[Animat
         }
         let mut attributes = Map::new();
         let positions = buffer.floats(mesh.positions.iter().copied(), Some(VERTICES));
-        let bounds = crate::PreviewBounds::around(&mesh.positions);
+        let bounds = PreviewBounds::around(&mesh.positions);
         buffer.accessors[positions]["min"] = json!(bounds.min);
         buffer.accessors[positions]["max"] = json!(bounds.max);
         attributes.insert("POSITION".into(), positions.into());

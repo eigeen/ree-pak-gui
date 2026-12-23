@@ -1,6 +1,6 @@
 //! Resolve resources against the same pak as the mesh, then the newest available overlay.
 use crate::{Archive, ExportProgress, NodeId, output::check, tree::FileSlot};
-use ree_mesh::{Detail, MdfFile, PreviewMaterial, PreviewModel};
+use ree_formats::{Detail, MdfFile, PreviewMaterial, PreviewModel};
 use rustc_hash::FxHashMap;
 use std::io::{self, Read};
 
@@ -121,7 +121,7 @@ impl Archive {
             })
             .transpose()?;
         check(p)?;
-        let mut geometry = ree_mesh::parse(&mesh, version, stream.as_deref(), detail).map_err(io::Error::other)?;
+        let mut geometry = ree_formats::read_model(&mesh, version, stream.as_deref(), detail).map_err(io::Error::other)?;
         drop((mesh, stream));
         if geometry.meshes.is_empty() {
             return Err(io::Error::other("No preview geometry"));

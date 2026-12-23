@@ -1,10 +1,10 @@
 //! Meshlet meshes ("MPLY"): small clusters with their own compressed vertices, merged here into one
 //! submesh per part and material. Layout after REE-Lib's MplyMeshFile
 //! (https://github.com/kagenocookie/RE-Engine-Lib, MIT License, Copyright (c) 2025 shadowcookie).
-use super::mesh::{MeshSerializerVersion, dequantize_normal, is_outline, read_color, read_half2, read_tangent};
+use crate::mesh::{MeshSerializerVersion, dequantize_normal, is_outline, read_color, read_half2, read_tangent};
 use crate::{
     Detail,
-    preview::{PreviewBounds, PreviewMaterial, PreviewModel, PreviewSubmesh, Skin},
+    model::{PreviewBounds, PreviewMaterial, PreviewModel, PreviewSubmesh, Skin},
     read::{ParseError, ParseResult, Reader},
     skeleton::{Skeleton, bones_per_weight, read_weights},
 };

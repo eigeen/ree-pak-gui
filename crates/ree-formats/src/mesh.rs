@@ -1,9 +1,7 @@
-use std::path::Path;
-
 use crate::{
     Detail,
-    preview::{PreviewBounds, PreviewMaterial, PreviewModel, PreviewSubmesh, Skin},
-    read::{ParseError, ParseResult, Reader, f16_to_f32, file_version_from_path, read_file},
+    model::{PreviewBounds, PreviewMaterial, PreviewModel, PreviewSubmesh, Skin},
+    read::{ParseError, ParseResult, Reader, f16_to_f32},
     skeleton::{Skeleton, bones_per_weight, read_weights},
 };
 
@@ -272,12 +270,6 @@ pub struct MeshFile {
 }
 
 impl MeshFile {
-    pub fn read_path(path: impl AsRef<Path>) -> ParseResult<Self> {
-        let file_version = file_version_from_path(&path, ".mesh")?;
-        let data = read_file(path)?;
-        Self::read_bytes(&data, file_version)
-    }
-
     pub fn read_bytes(data: &[u8], file_version: u32) -> ParseResult<Self> {
         Self::read_bytes_with_streaming(data, file_version, None, Detail::Preview)
     }
@@ -1080,7 +1072,7 @@ mod tests {
     #[test]
     #[ignore = "requires local RE Engine mesh fixture files"]
     fn reads_mhs3_mesh_header_lod_and_preview_geometry() {
-        let mesh = MeshFile::read_path(SAMPLE_MESH).expect("mesh should parse");
+        let mesh = MeshFile::read_bytes(&std::fs::read(SAMPLE_MESH).expect("fixture"), 250604100).expect("mesh should parse");
 
         assert_eq!(mesh.header.version, 250203152);
         assert_eq!(mesh.header.serializer_version, MeshSerializerVersion::Pragmata);

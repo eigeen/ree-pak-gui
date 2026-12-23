@@ -3,7 +3,7 @@
 import { resource, Scroll, signal, Text, token, View, effect, type JSX } from "nsh";
 import { windowState } from "nsh/desktop";
 import { t } from "nsh/i18n";
-import { TextureImage, type Archive, type FileDetails, type FolderDetails, type Preview } from "ree-native";
+import { TextureImage, type Archive, type Contents, type FileDetails, type FolderDetails, type Preview } from "ree-native";
 
 import { File, Folder, Icon } from "@/lib/ui/icons";
 import { Segmented } from "../ui/segmented";
@@ -11,6 +11,7 @@ import { currentArchive, currentFolder, inspectedNode, selectionSize, viewerStat
 import { Maximize } from "../ui/glyphs";
 import { ToolbarButton } from "../ui/toolbar";
 import { archiveTitle, formatCount, formatSize, unreadableReason } from "./format";
+import { ContentsView } from "./ContentsView";
 import { ModelView } from "./ModelView";
 import { SoundBankView } from "./SoundBankView";
 
@@ -127,11 +128,25 @@ function FileView(props: { archive: Archive; node: number; details: FileDetails 
     const kind = preview()?.detectedKind === "tex" ? "image" : archive.isSoundBank(node) ? "sound" : archive.isModel(node) ? "model" : null;
     return kind ? { archive, node, kind } : null;
   };
+  // What any other file lists. One that lists nothing has its bytes to show.
+  const listed = resource(
+    () => (unreadable() == null && preview() && !preview.loading() && !media() && preview()!.text == null ? { archive: props.archive, node: props.node } : null),
+    async ({ archive, node }) => {
+      const contents = await archive.contents(node);
+      return { node, contents: contents.count > 0 ? contents : null };
+    },
+  );
+  const contents = () => {
+    const now = listed();
+    return now && now.node === props.node && !listed.loading() ? now.contents : null;
+  };
   return (
     <>
       <PreviewPane
-        preview={preview.loading() ? undefined : preview()}
+        preview={preview.loading() || listed.loading() ? undefined : preview()}
         media={media()}
+        contents={contents()}
+        archive={props.archive}
         error={unreadable() ?? (preview.error() !== undefined ? t("preview.failed") : null)}
       />
       <Scroll class="shrink" contentClass="pt-3" style={{ flexGrow: 0, maxHeight: PROPERTIES }}>
@@ -186,16 +201,16 @@ type TextureSource = { archive: Archive; node: number };
 type MediaSource = TextureSource & { kind: "image" | "sound" | "model" };
 const MEDIA_LABEL = { image: "preview.image", sound: "preview.sound", model: "preview.model" } as const;
 
-/** A texture as an image, a sound bank as its media, a mesh in 3D, other files as text, any as bytes: the content
+/** A texture as an image, a sound bank as its media, a mesh in 3D, other files as text or as lists of what they hold, any as bytes: the content
  * first, hexadecimal on request. */
-function PreviewPane(props: { preview: Preview | undefined; media: MediaSource | null; error: string | null }) {
+function PreviewPane(props: { archive: Archive; preview: Preview | undefined; media: MediaSource | null; contents: Contents | null; error: string | null }) {
   const mode = signal<"content" | "hex">("content");
-  const hasContent = () => props.error == null && (props.media != null || props.preview?.text != null);
+  const hasContent = () => props.error == null && (props.media != null || props.contents != null || props.preview?.text != null);
   // A new file shows its content when it has some; so does one opened in the viewer.
   effect(() => {
     if (props.preview || viewerState()) mode.set("content");
   });
-  const showing = () => (!hasContent() || mode() === "hex" ? "hex" : props.media ? "media" : "text");
+  const showing = () => (!hasContent() || mode() === "hex" ? "hex" : props.media ? "media" : props.contents ? "contents" : "text");
   const body = () => {
     const p = props.preview;
     if (props.error) return props.error;
@@ -219,7 +234,7 @@ function PreviewPane(props: { preview: Preview | undefined; media: MediaSource |
             label={t("preview.mode")}
             value={mode()}
             options={[
-              { value: "content", label: props.media ? t(MEDIA_LABEL[props.media.kind]) : t("preview.text") },
+              { value: "content", label: props.media ? t(MEDIA_LABEL[props.media.kind]) : props.contents ? t(`contents.${props.contents.kind}`) : t("preview.text") },
               { value: "hex", label: t("preview.hex") },
             ]}
             onChange={(next) => mode.set(next)}
@@ -233,11 +248,13 @@ function PreviewPane(props: { preview: Preview | undefined; media: MediaSource |
       <If
         when={showing() === "media" ? props.media : null}
         else={
-          <Scroll class="flex-1" contentClass="px-4 pb-4">
+          <If when={showing() === "contents" ? props.contents : null} else={<Scroll class="flex-1" contentClass="px-4 pb-4">
             <View selectable>
               <Text class={status() ? "text-[13px] text-muted-foreground" : `font-mono text-foreground ${showing() === "hex" ? "text-[11px]" : "text-xs"}`}>{body()}</Text>
             </View>
-          </Scroll>
+          </Scroll>}>
+            {(contents) => <ContentsView archive={props.archive} contents={contents()} />}
+          </If>
         }
       >
         {(source) => (

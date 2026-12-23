@@ -4,7 +4,7 @@ use crate::{
     Archive, ExportProgress, ExportReport, NodeId,
     output::Outputs,
 };
-use ree_mesh::{
+use ree_formats::{
     Detail, Skin,
     motion::{MotionList, Rig},
 };

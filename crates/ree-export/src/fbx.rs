@@ -1,11 +1,11 @@
 //! Binary FBX 7.4, the version other programs read most widely.
 use std::io::{self, Write};
 
-use super::{Animation, Textures, triangles, unit};
-use crate::{
+use crate::{Animation, Textures, triangles, unit};
+use ree_formats::{
+    AlbedoAlpha, Bone, PreviewModel, PreviewSubmesh,
     math::{Matrix, local},
     motion::Track,
-    preview::{AlbedoAlpha, Bone, PreviewModel, PreviewSubmesh},
 };
 
 const VERSION: u32 = 7400;

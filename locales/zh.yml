@@ -5,6 +5,7 @@ welcome:
   openPaks: 打开 pak 文件…
   opening: 正在读取…
 browser:
+  scrollbar: "文件列表滚动条"
   ancestors: 上级文件夹
   trail: 当前位置
   more: 更多
@@ -257,6 +258,17 @@ model:
   hide: "全部隐藏"
   other: "未分组"
   toggle: "切换 %{name}"
+contents:
+  messages: "文本"
+  materials: "材质"
+  motions: "动画"
+  references: "引用"
+  search: "搜索"
+  none: "没有匹配的内容"
+  language: "语言"
+  shader: "着色器"
+  parameters: "参数"
+  missing: "已打开的文件中没有它"
 motion:
   title: "动画"
   searchFiles: "搜索动画文件"

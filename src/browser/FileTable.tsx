@@ -23,7 +23,7 @@ import {
   type ReadonlyListSource,
   type ViewRef,
 } from "nsh";
-import { Button as BaseButton, ContextMenu } from "nsh/base";
+import { Button as BaseButton, ContextMenu, Scrollbar } from "nsh/base";
 import { t } from "nsh/i18n";
 import type { Listing, Row, SortKey } from "ree-native";
 
@@ -58,12 +58,15 @@ import { formatSize, itemCount } from "./format";
 import { createBoxSelect } from "./boxSelect";
 import { listingError } from "./listing";
 import { turns } from "../ui/motion";
+import { SCROLLBAR_SIZE, VERTICAL_BAR } from "../ui/scrollbars";
 import { isBookmarked, toggleBookmark } from "../bookmarks";
 import { createHoverPreview, HoverPreview } from "./HoverPreview";
 import { createFind, FindBar, FindMarks, Marked } from "./FindBar";
 
 export function FileTable() {
   let list: ListRef | undefined;
+  /** The list again, for its scroll bar. */
+  const scroller = signal<ListRef | undefined>(undefined);
   let host: ViewRef | undefined;
   const listing = currentListing;
 
@@ -322,14 +325,15 @@ export function FileTable() {
       ...(flat ? [{ key: "folder", title: t("browser.column.folder"), width: width("folder", search ? 130 : 200) }] : []),
       { key: "kind", title: t("browser.column.kind"), width: width("kind", flat ? 64 : 80) },
       { key: "size", title: t("browser.column.size"), width: width("size", flat ? 80 : 90), end: true },
-      ...(now === "pak" ? [] : [{ key: "pak", title: t("browser.column.pak"), width: width("pak", search ? 130 : 200) }]),
+      ...(now === "pak" ? [] : [{ key: "pak", title: t("browser.column.pak"), width: width("pak", search ? 130 : 170) }]),
     ];
-    const initial = search ? 200 : flat ? 240 : 280;
+    const initial = search || !flat ? 200 : 240;
     const left = tableWidth() - 2 * INSET - rest.reduce((sum, column) => sum + column.width, 0);
     const name = widths()[`${now}.name`] ?? Math.max(initial, Math.floor(left));
     return [{ key: "name", title: t("browser.column.name"), width: name }, ...rest];
   };
   const contentWidth = () => Math.max(tableWidth(), columns().reduce((sum, column) => sum + column.width, 2 * INSET));
+  const sideways = () => contentWidth() > tableWidth();
   const resize = (key: string, width: number) =>
     widths.update((all) => ({ ...all, [`${layout()}.${key}`]: Math.max(MIN_COLUMN, Math.round(width)) }));
 
@@ -368,14 +372,16 @@ export function FileTable() {
         class="flex-1"
         onLayout={(event) => table.set({ width: event.bounds.size.width, height: event.bounds.size.height })}
       >
-        <View style={{ width: contentWidth(), height: table().height }}>
+        <View style={{ width: contentWidth(), height: Math.max(0, table().height - (sideways() ? SCROLLBAR_SIZE : 0)) }}>
           <Header columns={columns()} outline={layout() === "folder"} onResize={resize} />
           <View ref={box.setHost} class="flex-1 overflow-hidden" {...box.handlers}>
             <List
               ref={(ref) => {
                 list = ref;
+                scroller.set(ref ?? undefined);
               }}
               class="flex-1"
+              scrollbar={false}
               each={shown() ?? NO_ROWS}
               keyExtractor={(row) => String(row.node)}
               estimatedItemSize={ROW_HEIGHT}
@@ -423,13 +429,17 @@ export function FileTable() {
           </View>
         </View>
       </Scroll>
+      {/* At the table's edge, not the list's, which can be off to the right with the columns. */}
+      <View class="absolute end-0" style={{ top: HEADER, bottom: sideways() ? SCROLLBAR_SIZE : 0, width: SCROLLBAR_SIZE }}>
+        <Scrollbar scroll={scroller()} accessibilityLabel={t("browser.scrollbar")} mode="always" minThumbLength={32} {...VERTICAL_BAR} />
+      </View>
       <If when={preview.shown()}>
         {(now) => <HoverPreview archive={currentArchive()!} node={now().node} at={now().at} />}
       </If>
       <If when={finder.found()}>
         {(found) => (
           <>
-            <FindMarks rows={found().rows} length={listing()?.length ?? 0} rowHeight={ROW_HEIGHT} top={HEADER} height={Math.max(0, table().height - HEADER)} />
+            <FindMarks rows={found().rows} length={listing()?.length ?? 0} rowHeight={ROW_HEIGHT} top={HEADER} height={Math.max(0, table().height - HEADER - (sideways() ? SCROLLBAR_SIZE : 0))} />
             <FindBar
               found={found()}
               onChange={finder.change}
@@ -536,7 +546,9 @@ function RowView(props: {
       class="bg-background"
       style={{ height: ROW_HEIGHT, paddingHorizontal: INSET, opacity: props.opacity ?? 1 }}
       onPress={props.onPress}
-      onMouseEnter={({ position, pagePosition }) => {
+      onMouseEnter={({ position, pagePosition, pressedButton }) => {
+        // A drag passing over, of the scroll bar or a box, rests on nothing.
+        if (pressedButton) return;
         // Past the names, so the rows around stay readable, but not far from the pointer in a wide window.
         const name = byKey(props.columns, "name").width + INSET - position.x;
         props.onEnter({ x: pagePosition.x + Math.max(0, Math.min(name, PREVIEW_REACH)), y: pagePosition.y });

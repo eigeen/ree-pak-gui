@@ -1,5 +1,3 @@
-use std::path::Path;
-
 use byteorder::{ByteOrder, LittleEndian};
 
 pub type ParseResult<T> = Result<T, ParseError>;
@@ -22,10 +20,6 @@ pub enum ParseError {
     InvalidOffset(u64),
     #[error("invalid utf-16 string")]
     InvalidUtf16,
-    #[error("missing numeric RE file version suffix")]
-    MissingFileVersion,
-    #[error(transparent)]
-    Io(#[from] std::io::Error),
 }
 
 #[derive(Clone, Copy)]
@@ -185,25 +179,6 @@ impl<'a> Reader<'a> {
         self.pos = end;
         Ok(bytes)
     }
-}
-
-pub fn read_file(path: impl AsRef<Path>) -> ParseResult<Vec<u8>> {
-    Ok(std::fs::read(path)?)
-}
-
-pub fn file_version_from_path(path: impl AsRef<Path>, marker: &str) -> ParseResult<u32> {
-    let filename = path
-        .as_ref()
-        .file_name()
-        .and_then(|name| name.to_str())
-        .ok_or(ParseError::MissingFileVersion)?;
-    let needle = format!("{marker}.");
-    let (_, version) = filename
-        .rsplit_once(&needle)
-        .ok_or(ParseError::MissingFileVersion)?;
-    version
-        .parse::<u32>()
-        .map_err(|_| ParseError::MissingFileVersion)
 }
 
 pub fn f16_to_f32(bits: u16) -> f32 {

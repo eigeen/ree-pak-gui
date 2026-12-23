@@ -2,11 +2,8 @@
 use super::{Image, MotionPick, Resource, Resources};
 use crate::{Archive, ExportProgress, NodeId, output::check};
 use image::{ExtendedColorType, GrayImage, ImageEncoder, codecs::png::PngEncoder, imageops};
-use ree_mesh::{
-    AlbedoAlpha, Detail, NormalChannels, PreviewModel,
-    export::{Animation, MaterialTextures, TextureImage, Textures, write_fbx, write_glb},
-    motion::Rig,
-};
+use ree_export::{Animation, MaterialTextures, TextureImage, Textures, write_fbx, write_glb};
+use ree_formats::{AlbedoAlpha, Detail, NormalChannels, PreviewModel, motion::Rig};
 use rustc_hash::FxHashMap;
 use std::{
     borrow::Cow,

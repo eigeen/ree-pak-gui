@@ -6,7 +6,7 @@ mod glb;
 pub use fbx::write_fbx;
 pub use glb::write_glb;
 
-use crate::{motion::Bound, preview::PreviewSubmesh};
+use ree_formats::{PreviewSubmesh, motion::Bound};
 
 /// The pictures of a model's materials, made ready by the caller.
 #[derive(Debug, Default)]

@@ -2577,7 +2577,15 @@ dependencies = [
 ]
 
 [[package]]
-name = "ree-mesh"
+name = "ree-export"
+version = "0.1.0"
+dependencies = [
+ "ree-formats",
+ "serde_json",
+]
+
+[[package]]
+name = "ree-formats"
 version = "0.1.0"
 dependencies = [
  "byteorder",
@@ -2594,7 +2602,7 @@ dependencies = [
  "nsh-core",
  "nsh-gpu",
  "pollster",
- "ree-mesh",
+ "ree-formats",
  "ree-pak-browser",
  "serde_json",
  "tokio",
@@ -2612,7 +2620,8 @@ dependencies = [
  "num-traits",
  "re-sound",
  "re-tex",
- "ree-mesh",
+ "ree-export",
+ "ree-formats",
  "ree-pak-core",
  "regex",
  "reqwest",

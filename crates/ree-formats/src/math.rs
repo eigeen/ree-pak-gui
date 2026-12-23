@@ -1,18 +1,18 @@
 //! Where bones are: matrices, and their parts.
-use crate::preview::Bone;
+use crate::Bone;
 
 /// A bone's place in its parent: translation, rotation as a quaternion, scale.
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct Local {
+pub struct Local {
     pub translation: [f64; 3],
     pub rotation: [f64; 4],
     pub scale: [f64; 3],
 }
 
 /// Column by column.
-pub(crate) type Matrix = [f64; 16];
+pub type Matrix = [f64; 16];
 
-pub(crate) fn multiply(a: &Matrix, b: &Matrix) -> Matrix {
+pub fn multiply(a: &Matrix, b: &Matrix) -> Matrix {
     std::array::from_fn(|i| (0..4).map(|k| a[k * 4 + i % 4] * b[i / 4 * 4 + k]).sum())
 }
 
@@ -35,7 +35,7 @@ impl Local {
 
 /// A bone at rest, worked out from where the bones are in the model, which is what the weights go by: the file's own local places
 /// are rounded apart from them.
-pub(crate) fn local(bones: &[Bone], bone: usize) -> Local {
+pub fn local(bones: &[Bone], bone: usize) -> Local {
     let global = bones[bone].global.map(f64::from);
     let m = match bones[bone].parent {
         Some(parent) => multiply(&bones[parent].inverse.map(f64::from), &global),

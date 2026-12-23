@@ -5,6 +5,7 @@ welcome:
   openPaks: Open Pak Files…
   opening: Reading…
 browser:
+  scrollbar: "File List Scroll Bar"
   ancestors: Enclosing folders
   trail: Location
   more: More
@@ -257,6 +258,17 @@ model:
   hide: "Hide All"
   other: "Ungrouped"
   toggle: "Toggle %{name}"
+contents:
+  messages: "Text"
+  materials: "Materials"
+  motions: "Animations"
+  references: "References"
+  search: "Search"
+  none: "No matches"
+  language: "Language"
+  shader: "Shader"
+  parameters: "Parameters"
+  missing: "Not in the opened files"
 motion:
   title: "Animation"
   searchFiles: "Search animation files"

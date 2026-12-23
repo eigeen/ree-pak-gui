@@ -3,7 +3,7 @@ use super::*;
 use crate::ExportFormat;
 use crate::jobs::Work;
 use browser::model::{ModelFormat, MotionExport, MotionPick, Motions as Source};
-use ree_mesh::motion::Bound;
+use ree_formats::motion::Bound;
 
 /// What the renderer plays from.
 pub(super) struct Playable {

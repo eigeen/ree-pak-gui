@@ -2,8 +2,8 @@
 //! Layout after REE-Lib's MeshFile (https://github.com/kagenocookie/RE-Engine-Lib, MIT License,
 //! Copyright (c) 2025 shadowcookie).
 use crate::{
-    formats::mesh::MeshSerializerVersion,
-    preview::{Bone, Skin},
+    mesh::MeshSerializerVersion,
+    model::{Bone, Skin},
     read::{ParseError, ParseResult, Reader},
 };
 

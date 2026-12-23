@@ -6,6 +6,7 @@
 //! and [`Archive::export`] writes files out, streaming each one.
 
 mod archive;
+pub mod contents;
 mod discover;
 mod export;
 pub mod file_lists;

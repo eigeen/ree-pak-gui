@@ -2,6 +2,7 @@
 //! listings and their selections live here; TSX holds where the browser is (location, history) and asks for rows a
 //! page at a time, so no call moves more than a page between the two sides.
 
+mod contents;
 mod file_lists;
 mod jobs;
 mod logs;
@@ -36,6 +37,7 @@ fn native(registry: &mut Registry) {
     registry.module::<Repack>().class::<RepackPreparation>().class::<RepackPlan>().class::<OutputJob>();
     registry.module::<Desktop>().module::<FileLists>().class::<FileListFetch>().class::<ReadyList>()
         .class::<Archive>().class::<Listing>().class::<Export>()
+        .class::<contents::Contents>()
         .class::<Texture>().register::<TextureImage>();
 }
 
@@ -304,6 +306,12 @@ impl Archive {
         let archive = this.with(|archive| Arc::clone(&archive.inner));
         blocking(move || archive.preview(node, max_bytes).map(Into::into).map_err(|error| error.to_string()))
             .await.map_err(|error| error.to_string())?
+    }
+
+    /// Reads the whole of file `node` for what it lists: messages, materials, motions, or the files it names.
+    pub async fn contents(this: Instance<Self>, node: u32) -> Result<contents::Contents, String> {
+        let archive = this.with(|archive| Arc::clone(&archive.inner));
+        blocking(move || contents::Contents::read(&archive, node)).await.map_err(|error| error.to_string())?
     }
 
     /// Decodes texture `node` at its largest mip within `maxSize` pixels a side, from its streamed copy when that is

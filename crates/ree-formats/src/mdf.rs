@@ -1,9 +1,7 @@
-use std::path::Path;
+use crate::model::{AlbedoAlpha, NormalChannels, PreviewMaterial};
+use crate::read::{ParseError, ParseResult, Reader};
 
-use crate::preview::{AlbedoAlpha, NormalChannels, PreviewMaterial};
-use crate::read::{ParseError, ParseResult, Reader, file_version_from_path, read_file};
-
-const MDF_MAGIC: u32 = 0x0046_444d;
+pub const MDF_MAGIC: u32 = 0x0046_444d;
 const ALBEDO_TEXTURE_TYPES: &[(&str, AlbedoAlpha)] = &[
     ("BaseDielectricMap", AlbedoAlpha::Dielectric),
     ("ALBD", AlbedoAlpha::Dielectric),
@@ -40,12 +38,6 @@ pub struct MdfFile {
 }
 
 impl MdfFile {
-    pub fn read_path(path: impl AsRef<Path>) -> ParseResult<Self> {
-        let file_version = file_version_from_path(&path, ".mdf2")?;
-        let data = read_file(path)?;
-        Self::read_bytes(&data, file_version)
-    }
-
     pub fn read_bytes(data: &[u8], file_version: u32) -> ParseResult<Self> {
         let mut reader = Reader::new(data);
         let magic = reader.read_u32()?;
@@ -223,6 +215,31 @@ impl MaterialHeader {
     }
 }
 
+/// A number or a few that a material sets for its shader.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Parameter {
+    pub name: String,
+    pub values: Vec<f32>,
+}
+
+impl MaterialHeader {
+    /// The material's parameters, out of the same file it was read from.
+    pub fn parameters(&self, data: &[u8], file_version: u32) -> ParseResult<Vec<Parameter>> {
+        let file = Reader::new(data);
+        let mut r = file.fork_at(self.param_header_offset)?;
+        (0..self.param_count)
+            .map(|_| {
+                let name = r.read_offset_utf16_string()?;
+                r.skip(8)?; // hashes of the name
+                let [first, second] = [r.read_u32()?, r.read_u32()?];
+                let (offset, count) = if file_version >= 13 { (first, second & 0xffff) } else { (second, first) };
+                let mut values = file.fork_at(self.params_offset + u64::from(offset))?;
+                Ok(Parameter { name, values: (0..count).map(|_| values.read_f32()).collect::<ParseResult<_>>()? })
+            })
+            .collect()
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct TextureBinding {
     pub texture_type: String,
@@ -259,7 +276,7 @@ mod tests {
     #[test]
     #[ignore = "requires local RE Engine MDF fixture files"]
     fn reads_mhs3_mdf_materials_and_textures() {
-        let mdf = MdfFile::read_path(SAMPLE_MDF).expect("mdf should parse");
+        let mdf = MdfFile::read_bytes(&std::fs::read(SAMPLE_MDF).expect("fixture"), 49).expect("mdf should parse");
 
         assert_eq!(mdf.version, 1);
         assert_eq!(mdf.file_version, 49);
