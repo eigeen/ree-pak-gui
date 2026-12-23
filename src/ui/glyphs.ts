@@ -60,6 +60,13 @@ export const Pause: IconNode = [
   ["rect", { x: "6", y: "4", width: "4", height: "16", rx: "1" }],
 ];
 
+export const Minimize: IconNode = [
+  ["polyline", { points: "4 14 10 14 10 20" }],
+  ["polyline", { points: "20 10 14 10 14 4" }],
+  ["line", { x1: "14", x2: "21", y1: "10", y2: "3" }],
+  ["line", { x1: "3", x2: "10", y1: "21", y2: "14" }],
+];
+
 export const Maximize: IconNode = [
   ["polyline", { points: "15 3 21 3 21 9" }],
   ["polyline", { points: "9 21 3 21 3 15" }],

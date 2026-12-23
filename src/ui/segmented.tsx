@@ -26,7 +26,7 @@ export function Segmented<T extends string>(props: {
             selected={option().value === props.value}
             accessibilityLabel={option().label}
             onPress={() => props.onChange(option().value)}
-            class="group flex-1 items-center justify-center px-2.5"
+            class="group flex-auto items-center justify-center px-2"
           >
             <If
               when={option().icon}

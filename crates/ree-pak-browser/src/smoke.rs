@@ -248,3 +248,24 @@ fn real_objects() {
     bad.iter().filter(|line| line.contains(" left,")).chain(&bad).take(30).for_each(|line| println!("{line}"));
     assert_eq!(counts[1], 0);
 }
+
+/// The GUIDs of every file, and how many lead somewhere. Set REE_TYPES to a dump of the game's types.
+#[test]
+#[ignore = "requires REE_GAME, REE_LIST and REE_TYPES"]
+fn real_links() {
+    use std::{collections::HashSet, sync::Arc};
+    let a = sample();
+    let types = Arc::new(ree_rsz::Types::read(&std::fs::read(std::env::var_os("REE_TYPES").unwrap()).unwrap()).unwrap());
+    let start = Instant::now();
+    let links = a.links(&types, &ExportProgress::default()).unwrap();
+    println!("links {} in {:?}", links.len(), start.elapsed());
+    let guids: HashSet<_> = links.guids().collect();
+    let [mut messages, mut defined, mut shared] = [0; 3];
+    for &guid in &guids {
+        messages += links.message(guid).is_some() as usize;
+        defined += links.definition(guid).is_some() as usize;
+        shared += (links.uses(guid).len() > 1) as usize;
+    }
+    println!("links' files: {} GUIDs, {shared} in several places, {defined} defined, {messages} messages", guids.len());
+    assert!(defined > 0);
+}

@@ -1,5 +1,5 @@
 // The browser of an open archive. The top bar says where the listing is and searches; the sidebar on the frame holds
-// the places; on the paper are the listing with its filters, what is selected, and how much there is.
+// the places; on the paper are the listing with its filters and how much there is, and the viewer beside it.
 import { appInfo, effect, keymap, signal, Text, token, untracked, View } from "nsh";
 import { t } from "nsh/i18n";
 
@@ -8,7 +8,7 @@ import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@/compo
 import { openPack } from "../pack/PackDialog";
 import { ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { Button as BaseButton, Input, Toggle } from "nsh/base";
-import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Ellipsis, Folder, Icon, Search, type IconSource } from "@/lib/ui/icons";
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Ellipsis, Folder, Icon, PanelLeft, Search, type IconSource } from "@/lib/ui/icons";
 import { fieldText, fieldTextClass } from "@/lib/ui/field-look";
 import { colors } from "@/lib/ui/theme";
 import { LogButton } from "../logs/LogPanel";
@@ -47,19 +47,22 @@ import {
   setSearchOptions,
   setSearchMode,
   setView,
-  viewerState,
+  reopenClosed,
+  selectedRow,
+  stepTab,
   type ViewMode,
 } from "../store";
 import { ArchiveCard } from "./ArchiveCard";
 import { ExportItems } from "./ExportItems";
 import { FileTable } from "./FileTable";
 import { FilterMenus } from "./FilterMenus";
-import { Inspector } from "./Inspector";
 import { loadListings } from "./listing";
 import { Places } from "./Places";
 import { ThumbnailGrid } from "./ThumbnailGrid";
 import { Viewer } from "./Viewer";
-import { archiveTitle, formatCount, itemCount } from "./format";
+import { openQuick, QuickOpen } from "./QuickOpen";
+import { activeTab, closeTab, isFull } from "../tabs";
+import { archiveTitle, formatCount, formatSize, itemCount } from "./format";
 
 /** Where the listing is, always in view: every folder from the archive down, each a press away (the middle ones
  * fold into a menu when the trail is long); a pak's files or a search name themselves. */
@@ -230,16 +233,20 @@ function ViewSwitch() {
   );
 }
 
+const sidebarShown = () => settings().sidebarOpen && !isFull();
+const toggleSidebar = () => updateSettings({ sidebarOpen: !settings().sidebarOpen });
+
 /** Where the listing is and the search, over the whole width; the search stays the paper's end while the trail gives
  * way. */
-function Bar(props: { sidebar: number }) {
+function Bar() {
   return (
     <TopBar>
-      <View class="flex-row items-center gap-2.5 px-5" style={{ width: props.sidebar }}>
+      <View class="flex-row items-center gap-2.5 px-5" style={sidebarShown() ? { width: settings().sidebarWidth } : {}}>
         <Icon icon={Package} size={16} tint={token("accent-text") as string} />
         <Text class="flex-1 text-[14px] font-semibold text-foreground line-clamp-1">{appInfo().name}</Text>
       </View>
       <Controls>
+        <ToolbarButton icon={PanelLeft} label={t("browser.sidebar")} onPress={toggleSidebar} />
         <ToolbarButton icon={ChevronLeft} label={t("browser.back")} disabled={!canGoBack()} onPress={goBack} />
         <ToolbarButton icon={ChevronRight} label={t("browser.forward")} disabled={!canGoForward()} onPress={goForward} />
         <ToolbarButton icon={ChevronUp} label={t("browser.up")} disabled={!canGoUp()} onPress={goUp} />
@@ -272,13 +279,18 @@ function Bar(props: { sidebar: number }) {
   );
 }
 
+const LEAST_LIST = 220;
+const LEAST_VIEWER = 360;
+/** The listing's widths from which its tools have room for more. */
+const ROOM = { export: 380, pak: 320, sizes: 540 };
+
 /** What the listing leaves out, how it shows, and what to do with the selection. */
-function Toolbar() {
+function Toolbar(props: { width: number }) {
   return (
     <View class="h-12 flex-row items-center gap-1 pe-3 ps-2">
-      <FilterMenus />
+      <FilterMenus pak={props.width >= ROOM.pak} />
       <View class="flex-1" />
-      <If when={currentView() === "grid"}>
+      <If when={currentView() === "grid" && props.width >= ROOM.sizes}>
         <Segmented<ThumbnailSize>
           class="me-1"
           label={t("browser.thumbnailSize")}
@@ -298,10 +310,11 @@ function Toolbar() {
         <Button
           icon={Download}
           class="rounded-e-none"
+          accessibilityLabel={t("browser.export")}
           disabled={selectionSize() === 0 || isExporting()}
           onPress={() => void exportSelection()}
         >
-          {t("browser.export")}
+          {props.width >= ROOM.export ? t("browser.export") : null}
         </Button>
         <Menu>
           <MenuTrigger>
@@ -322,17 +335,24 @@ function Toolbar() {
   );
 }
 
-/** At the foot of the listing: how many items it holds, and how many of them are selected; the log is at its end. */
+/** At the foot of the listing: how many items it holds, and how many of them are selected, or what the folder selected
+ * holds; the log is at its end. */
 function StatusBar() {
   /** The place's own items, not those of the folders opened in it. */
   const count = () => currentListing()?.itemCount ?? 0;
+  const folder = () => {
+    const row = selectedRow();
+    return row?.isDir ? row : null;
+  };
   return (
     <View class="h-7 flex-row items-center gap-4 ps-4 pe-2">
       <Text class="text-xs text-subtle">
         {itemCount(count())}
       </Text>
       <If when={selectionSize() > 0}>
-        <Text class="text-xs text-subtle">{t("browser.selected", { count: formatCount(selectionSize()) })}</Text>
+        <Text class="shrink text-xs text-subtle line-clamp-1">
+          {folder() ? t("browser.holds", { count: formatCount(folder()!.fileCount), size: formatSize(folder()!.size) }) : t("browser.selected", { count: formatCount(selectionSize()) })}
+        </Text>
       </If>
       <View class="flex-1" />
       <LogButton />
@@ -356,8 +376,6 @@ export function Browser() {
   loadListings();
   keymap.bind(
     {
-      "alt+left": goBack,
-      "alt+right": goForward,
       "alt+up": goUp,
       backspace: goUp,
       "mod+a": selectAll,
@@ -372,43 +390,65 @@ export function Browser() {
     },
     { when: "notEditing" },
   );
+  // From a field or a text, too.
+  keymap.bind({
+    "alt+left": goBack,
+    "alt+right": goForward,
+    "mod+p": openQuick,
+    "mod+b": toggleSidebar,
+    "mod+w": () => {
+      const tab = activeTab();
+      if (tab) closeTab(tab.path);
+    },
+    "mod+shift+t": reopenClosed,
+    "ctrl+tab": () => stepTab(1),
+    "ctrl+shift+tab": () => stepTab(-1),
+  }, { overFocused: true });
+  const listWidth = signal(0);
+  /** The width the listing and the viewer share; in a narrow window the listing gives way first. */
+  const room = signal(Infinity);
 
   return (
-    <View class="flex-1">
-      <Bar sidebar={settings().sidebarWidth} />
+    <View
+      class="flex-1"
+      onMouseUp={({ button }) => {
+        if (button === "back") goBack();
+        else if (button === "forward") goForward();
+      }}
+    >
+      <Bar />
       <ResizablePanelGroup
         class="flex-1"
         handleClass="bg-transparent"
         handleAccessibilityLabel={t("browser.resize")}
-        onResize={({ sizes }) => resizePane({ sidebarWidth: sizes[0] })}
+        onResize={({ sizes }) => { if (sizes.length === 2) resizePane({ sidebarWidth: sizes[0] }); }}
       >
-        <ResizablePanel size={settings().sidebarWidth} minSize={180} maxSize={420} fixed>
+        <ResizablePanel size={settings().sidebarWidth} minSize={180} maxSize={420} fixed visible={sidebarShown()}>
           <Sidebar />
         </ResizablePanel>
         <ResizablePanel minSize={600}>
-          <Paper class="mb-1.5 me-1.5">
+          <Paper class={sidebarShown() ? "mb-1.5 me-1.5" : "mx-1.5 mb-1.5"}>
             <ResizablePanelGroup
               class="flex-1"
               handleAccessibilityLabel={t("browser.resize")}
-              onResize={({ sizes }) => resizePane({ inspectorWidth: sizes[1] })}
+              onLayout={({ bounds }) => room.set(bounds.size.width)}
+              onResize={({ sizes }) => { if (sizes.length === 2) resizePane({ listWidth: sizes[0] }); }}
             >
-              <ResizablePanel minSize={360}>
-                <Toolbar />
+              <ResizablePanel size={Math.max(LEAST_LIST, Math.min(settings().listWidth, room() - LEAST_VIEWER))} minSize={LEAST_LIST} fixed visible={!isFull()} onLayout={({ bounds }) => listWidth.set(bounds.size.width)}>
+                <Toolbar width={listWidth()} />
                 <If when={currentView() === "grid"} else={<FileTable />}>
                   <ThumbnailGrid />
                 </If>
                 <StatusBar />
               </ResizablePanel>
-              <ResizablePanel size={settings().inspectorWidth} minSize={260} maxSize={960} fixed>
-                <Inspector />
+              <ResizablePanel minSize={LEAST_VIEWER}>
+                <Viewer />
               </ResizablePanel>
             </ResizablePanelGroup>
           </Paper>
         </ResizablePanel>
       </ResizablePanelGroup>
-      <If when={viewerState()}>
-        <Viewer />
-      </If>
+      <QuickOpen />
     </View>
   );
 }

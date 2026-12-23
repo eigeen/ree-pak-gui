@@ -17,6 +17,7 @@ re-tex = { git = "https://github.com/eigeen/re-tex", rev = "e229551" }
 ddsfile = "0.5.2"
 num-traits = "0.2"
 image = { version = "0.25", default-features = false, features = ["png"] }
+rayon = "1.11"
 rustc-hash = "2.1"
 regex = "1"
 memchr = "2"

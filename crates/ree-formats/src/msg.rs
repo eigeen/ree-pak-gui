@@ -17,6 +17,8 @@ pub struct MsgFile {
 
 #[derive(Debug, Clone, Default)]
 pub struct Message {
+    /// The GUID others name it by.
+    pub id: [u8; 16],
     pub name: String,
     /// One for each language.
     pub texts: Vec<String>,
@@ -54,12 +56,14 @@ impl MsgFile {
         let string = |at: u64| if at == 0 { Ok(String::new()) } else { file.read_utf16_cstr_at(at) };
         let messages = (0..messages)
             .map(|_| {
-                // An ID, a sound and a hash come first.
-                let mut r = file.fork_at(offsets.read_u64()? + 24)?;
+                let mut r = file.fork_at(offsets.read_u64()?)?;
+                let id = r.read_bytes(16)?.try_into().expect("as many were read");
+                // A sound and a hash.
+                r.skip(8)?;
                 let name = string(r.read_u64()?)?;
                 r.skip(8)?;
                 let texts = languages.iter().map(|_| string(r.read_u64()?)).collect::<ParseResult<_>>()?;
-                Ok(Message { name, texts })
+                Ok(Message { id, name, texts })
             })
             .collect::<ParseResult<_>>()?;
         Ok(Self { languages, messages })

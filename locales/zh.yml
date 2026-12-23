@@ -36,6 +36,8 @@ browser:
     one: 1 项
     other: "%{count} 项"
   selected: "已选 %{count} 项"
+  holds: "%{count} 个文件，%{size}"
+  sidebar: 位置栏
   paks: "%{count} 个 pak"
   column:
     name: 名称
@@ -164,7 +166,7 @@ paks:
   provides: "生效 %{provides} / %{entries}"
 inspector:
   none: 未选择文件
-  files: 文件数
+  path: 路径
   size: 大小
   compressed: 压缩后
   compression:
@@ -181,12 +183,19 @@ inspector:
   checksum: 校验和
   types: 类型定义
   overrides: 被覆盖的版本
+tabs:
+  close: 关闭
+  closeOthers: 关闭其他
+quick:
+  label: 按文件名查找
+  empty: 没有匹配的文件
 viewer:
   label: 查看
-  nothing: 没有可查看的内容
-  open: 打开查看
-  key: 空格
-  close: 关闭
+  open: 打开
+  openKey: 回车
+  fill: 占满窗口（空格）
+  restore: 恢复（空格）
+  info: 文件信息
   previous: 上一个
   next: 下一个
   fit: 适合窗口
@@ -291,6 +300,23 @@ contents:
   openObject: "转到对象"
   foldAll: "全部折叠"
   unfoldAll: "全部展开"
+links:
+  uses: "引用"
+  find: "查找全部引用"
+  open: "转到关联位置"
+  openMessage: "转到文本"
+  others: "另有 %{count} 处使用"
+  definition: "定义"
+  line: "第 %{line} 行"
+  message: "文本条目"
+  object: "游戏对象"
+  none: "没有找到引用"
+  needsTypes: "下载类型定义后可查找引用"
+  reading: "正在读取引用 %{percent}%"
+  resize: "调整引用列表高度"
+  close: "关闭"
+  copyText: "复制文本"
+  copyGuid: "复制 UUID"
 motion:
   title: "动画"
   searchFiles: "搜索动画文件"

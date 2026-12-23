@@ -12,9 +12,14 @@ export type ThumbnailSize = "small" | "medium" | "large";
 export interface Settings {
   appearance: Appearance;
   language: Language;
-  /** The widths of the panes beside the listing, in points. */
+  /** The widths of the sidebar and the listing, in points; the viewer takes the rest. */
   sidebarWidth: number;
-  inspectorWidth: number;
+  listWidth: number;
+  /** The sidebar is shown, and so is what a file is beside its contents. */
+  sidebarOpen: boolean;
+  infoOpen: boolean;
+  /** The height of the list of a GUID's places. */
+  usesHeight: number;
   thumbnails: ThumbnailSize;
   /** Archive paths of folders, by the game folder's name. */
   bookmarks: Record<string, string[]>;
@@ -29,7 +34,10 @@ const DEFAULTS: Settings = {
   appearance: "system",
   language: "system",
   sidebarWidth: 248,
-  inspectorWidth: 400,
+  listWidth: 440,
+  sidebarOpen: true,
+  infoOpen: false,
+  usesHeight: 220,
   thumbnails: "medium",
   bookmarks: {},
   otherParts: "ask",
@@ -52,8 +60,8 @@ export function updateSettings(patch: Partial<Settings>) {
   save();
 }
 
-/** A pane dragged to a new width: saved once the drag rests, not at every step of it. */
-export function resizePane(patch: Partial<Pick<Settings, "sidebarWidth" | "inspectorWidth">>) {
+/** A pane dragged to a new size: saved once the drag rests, not at every step of it. */
+export function resizePane(patch: Partial<Pick<Settings, "sidebarWidth" | "listWidth" | "usesHeight">>) {
   current.set({ ...current(), ...patch });
   clearTimeout(resting);
   resting = setTimeout(save, 300);

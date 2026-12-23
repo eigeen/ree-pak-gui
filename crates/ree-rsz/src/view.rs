@@ -264,6 +264,20 @@ impl fmt::Display for Guid {
     }
 }
 
+impl Guid {
+    /// Reads what it shows as.
+    pub fn parse(text: &str) -> Option<Self> {
+        let digits: Vec<u8> = text.bytes().filter(|&byte| byte != b'-').collect();
+        let (pairs, []) = digits.as_chunks::<2>() else { return None };
+        let bytes = pairs.iter().map(|pair| u8::from_str_radix(std::str::from_utf8(pair).ok()?, 16).ok()).collect::<Option<Vec<_>>>()?;
+        let mut bytes: [u8; 16] = bytes.try_into().ok()?;
+        bytes[..4].reverse();
+        bytes[4..6].reverse();
+        bytes[6..8].reverse();
+        Some(Self(bytes))
+    }
+}
+
 /// Without its fields: objects can name one another in a circle.
 impl fmt::Debug for Object<'_> {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
@@ -299,6 +313,11 @@ impl Objects {
     /// The folders and game objects of a scene or a prefab that are under no other.
     pub fn nodes(&self) -> impl DoubleEndedIterator<Item = Node<'_>> + ExactSizeIterator {
         self.tops.iter().map(|&index| Node { file: self, index })
+    }
+
+    /// Every folder and game object, the ones under others too.
+    pub fn all_nodes(&self) -> impl DoubleEndedIterator<Item = Node<'_>> + ExactSizeIterator {
+        (0..self.nodes.len() as u32).map(|index| Node { file: self, index })
     }
 
     /// Every object, the ones in others too.

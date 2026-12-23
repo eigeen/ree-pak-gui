@@ -192,3 +192,11 @@ fn a_scene_has_its_objects_under_their_folders() {
         assert_eq!(objects.game_object(Guid([3; 16])).unwrap().index(), door.index());
     }
 }
+
+#[test]
+fn a_guid_is_read_as_it_shows() {
+    let guid = Guid(std::array::from_fn(|index| index as u8));
+    assert_eq!(guid.to_string(), "03020100-0504-0706-0809-0a0b0c0d0e0f");
+    assert_eq!(Guid::parse(&guid.to_string()), Some(guid));
+    assert_eq!(Guid::parse("03020100-0504"), None);
+}

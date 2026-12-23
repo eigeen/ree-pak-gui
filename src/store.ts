@@ -13,6 +13,7 @@ import {
   type ExportLayout,
   type ExportStatus,
   type ExportSummary,
+  type LinkTarget,
   type ListChoice,
   type Listing,
   type OtherPart,
@@ -26,18 +27,29 @@ import {
 
 import { settings, updateSettings } from "./settings/store";
 import { checkListUpdate, clearListState, currentGame, getList, planList, takeListUpdate } from "./lists";
+import { clearLinks, closeUses } from "./links";
 import { cancelTypes, getTypes, typesError, typesUrl } from "./types";
+import { activeTab, addTab, allTabs, carryTabs, clearTabs, isFull, keepActive, memoryOf, noteRecent, reopenTab, setFull, showFile } from "./tabs";
 
 export type Sort = { key: SortKey; descending: boolean };
 export type Place = QuerySource;
+/** Where back and forward go: a place, the file on screen beside it, and the line its text was at. */
+type Stop = { place: Place; file: string | null; line: number | null };
 export type SearchOptions = { regex: boolean; caseSensitive: boolean };
 
 const archive = signal<Archive | null>(null);
 const opening = signal(false);
 const openError = signal<string | null>(null);
 const place = signal<Place>({ folder: 0 });
-const backStack = signal<Place[]>([]);
-const forwardStack = signal<Place[]>([]);
+const backStack = signal<Stop[]>([]);
+const forwardStack = signal<Stop[]>([]);
+/** The file on screen was gone to rather than looked over in the listing: the next one looked over does not take its
+ * place in the history. */
+let jumped = false;
+/** The line the text of the file on screen is to be scrolled to, when back or forward stay in it. */
+export const seeking = signal<{ path: string; line: number } | null>(null);
+/** Moves when a file on screen has a place to show, see `Memory.landing`. */
+export const landed = signal(0);
 /** Kinds and paks the listing is narrowed to; a new place starts unfiltered. */
 const filter = signal<QueryFilter | null>(null);
 const searchOptions = signal<SearchOptions>({ regex: false, caseSensitive: false });
@@ -63,7 +75,7 @@ const listing = signal<Listing | null>(null);
 const selectedCount = signal(0);
 const selectionRevision = signal(0);
 /** The row to scroll to and put the keyboard cursor on, after a listing loads or a path is entered; `keyboard: false`
- * leaves the keyboard where it is (the viewer stepping). */
+ * leaves the keyboard where it is (stepping through files in the viewer). */
 const focusRequest = signal<{ row: number; select: boolean; keyboard?: boolean } | null>(null);
 /** The node to select and scroll to once the next listing loads (where we came from, or what was selected). */
 const pendingFocus = signal<number | null>(null);
@@ -76,8 +88,6 @@ const expansions = signal(new Map<number, readonly number[]>());
 const autoViews = signal(new Map<string, ViewMode>());
 /** The view the user chose for a place, kept while the archive is open; it overrides the automatic one there only. */
 const chosenViews = signal(new Map<string, ViewMode>());
-/** The viewer over the browser: the listing's files it steps through, by row, and the one shown. */
-const viewer = signal<{ rows: readonly number[]; index: number } | null>(null);
 /** Set while a folder opens or closes in place: the next listing keeps the scroll, and the keyboard cursor follows the
  * selection only when asked (the arrow keys, or a selection that passed to the folder closed around it). */
 let reshape: { follow: boolean } | null = null;
@@ -152,6 +162,8 @@ export async function openPaths(paths: string[]) {
     const { choice, ready } = await planList(paths);
     const opened = await Archive.open(paths, ready);
     originalPaks = opened.paks;
+    clearTabs();
+    closeUses();
     show(opened, opened.root);
     console.info(`open: ${paths.join(", ")}: ${opened.paks.length} paks, ${opened.naming.totalFiles} files, ${Date.now() - started} ms`);
     if (ready) logNaming(opened);
@@ -177,11 +189,16 @@ export async function openPakFiles() {
   if (paks) await openPaths(paks);
 }
 
-/** Puts `next` on screen at `node`, with fresh history and selection: node IDs of another tree mean nothing here. */
+/** Puts `next` on screen at `node`, with fresh history and selection: node IDs of another tree mean nothing here. The
+ * tabs stay when it is the archive on screen changed. */
 function show(next: Archive, node: number, target: Place = { folder: node }) {
   filtering = null;
+  jumped = false;
   focusMemory.clear();
+  clearLinks();
+  const before = archive();
   batch(() => {
+    if (before) carryTabs(before, next);
     expansions.set(new Map());
     autoViews.set(new Map());
     chosenViews.set(new Map());
@@ -259,8 +276,11 @@ export function changePak(index: number, action: "up" | "down" | "remove" | "res
 export function closeArchive() {
   originalPaks = [];
   clearListState();
+  clearLinks();
+  closeUses();
   filtering = null;
   batch(() => {
+    clearTabs();
     expansions.set(new Map());
     autoViews.set(new Map());
     chosenViews.set(new Map());
@@ -287,11 +307,112 @@ function moveTo(next: Place, focus: number | null) {
   });
 }
 
+/** Where we are, to come back to. */
+function hereStop(): Stop {
+  const file = activeTab()?.path ?? null;
+  return { place: place(), file, line: file == null ? null : (memoryOf(file).text?.line ?? null) };
+}
+
+/** Puts where we are in the history before leaving it. */
+export function remember() {
+  backStack.update((stack) => [...stack, hereStop()]);
+  forwardStack.set([]);
+}
+
 /** Goes to `next`, remembering where we were. */
 function go(next: Place, focus: number | null = null) {
-  backStack.update((stack) => [...stack, place()]);
-  forwardStack.set([]);
+  remember();
+  jumped = false;
   moveTo(next, focus);
+}
+
+/** Shows what a stop of the history had on screen; a file whose tab is closed comes back in the temporary one. */
+function goToStop(stop: Stop) {
+  batch(() => {
+    if (JSON.stringify(stop.place) !== JSON.stringify(place())) moveTo(stop.place, null);
+    const node = stop.file == null ? null : archive()?.resolve(stop.file);
+    if (stop.file == null || node == null) return;
+    const text = memoryOf(stop.file).text;
+    if (text && stop.line != null) {
+      text.line = stop.line;
+      if (activeTab()?.path === stop.file) seeking.set({ path: stop.file, line: stop.line });
+    }
+    showFile({ node, path: stop.file }, false);
+  });
+  jumped = true;
+}
+
+const pathOf = (node: number) => ({ node, path: archive()!.path(node) });
+
+/** Shows a file of the listing in the temporary tab, unless it has its own. */
+function lookAt(node: number) {
+  const file = pathOf(node);
+  if (activeTab()?.path === file.path) return;
+  if (jumped) remember();
+  jumped = false;
+  noteRecent(file.path);
+  showFile(file, false);
+}
+
+/** Goes to a file from somewhere else than the listing, in a tab that stays. */
+export function goToFile(node: number) {
+  const file = pathOf(node);
+  noteRecent(file.path);
+  if (activeTab()?.path === file.path) return keepActive();
+  remember();
+  jumped = true;
+  showFile(file, true);
+}
+
+/** Goes to an open file's tab, as it is. */
+export function goToTab(path: string) {
+  const tab = allTabs().find((one) => one.path === path);
+  if (!tab || activeTab()?.path === path) return;
+  remember();
+  jumped = true;
+  noteRecent(path);
+  showFile(tab, false);
+}
+
+/** Goes to the tab after the one on screen, or before it, round at the ends. */
+export function stepTab(step: 1 | -1) {
+  const tabs = allTabs();
+  const at = tabs.findIndex((tab) => tab.path === activeTab()?.path);
+  if (at >= 0) goToTab(tabs[(at + step + tabs.length) % tabs.length].path);
+}
+
+/** Opens a file's tab without leaving what is on screen. */
+export function openBehind(node: number) {
+  // Behind nothing it would not show at all.
+  if (!activeTab()) return goToFile(node);
+  const file = pathOf(node);
+  noteRecent(file.path);
+  addTab(file, true);
+}
+
+/** Goes to a place in a file, on screen or not. */
+export function goToTarget(target: LinkTarget, behind = false) {
+  const memory = memoryOf(target.path);
+  memory.landing = target;
+  memory.mode = "content";
+  // A search could leave the message out.
+  if (target.kind === "message") memory.query = "";
+  if (activeTab()?.path === target.path) {
+    rememberLine();
+    landed.set(landed() + 1);
+  } else (behind ? openBehind : goToFile)(target.node);
+}
+
+/** Goes to another line of the file on screen: back comes to this one. */
+export function rememberLine() {
+  keepActive();
+  remember();
+  jumped = true;
+}
+
+export function reopenClosed() {
+  const current = archive();
+  if (current) reopenTab(current);
 }
 
 /** Goes into folder `node`. */
@@ -308,17 +429,26 @@ export function showPak(pak: number) {
 export function goBack() {
   const stack = backStack();
   if (stack.length === 0) return;
-  forwardStack.update((f) => [...f, place()]);
+  forwardStack.update((f) => [...f, hereStop()]);
   backStack.set(stack.slice(0, -1));
-  moveTo(stack[stack.length - 1], null);
+  goToStop(stack[stack.length - 1]);
 }
 
 export function goForward() {
   const stack = forwardStack();
   if (stack.length === 0) return;
-  backStack.update((b) => [...b, place()]);
+  backStack.update((b) => [...b, hereStop()]);
   forwardStack.set(stack.slice(0, -1));
-  moveTo(stack[stack.length - 1], null);
+  goToStop(stack[stack.length - 1]);
+}
+
+/** Ends the search on screen: back to the place it started from, whatever files were gone to in it. */
+function leaveSearch() {
+  const stack = backStack();
+  let from = stack.length - 1;
+  while (from >= 0 && "search" in stack[from].place) from--;
+  backStack.set(stack.slice(0, Math.max(0, from)));
+  moveTo(from < 0 ? { folder: archive()?.root ?? 0 } : stack[from].place, null);
 }
 
 export const canGoUp = () => {
@@ -326,15 +456,15 @@ export const canGoUp = () => {
   return folder != null && archive()?.parent(folder) != null;
 };
 
-/** Goes to the folder holding this one and selects the folder we left. */
+/** Goes to the folder that lists this one and selects the folder we left. */
 export function goUp() {
   const from = currentFolder();
-  const parent = from == null ? null : archive()?.parent(from);
+  const parent = from == null ? null : archive()?.folderAbove(from);
   if (from == null || parent == null) return;
   go({ folder: parent }, from);
 }
 
-/** Shows `node` where it lives: a folder opens, a file opens its folder with the file selected. */
+/** Shows `node` where it lives: a folder opens, a file opens its folder with the file selected, and shows. */
 export function reveal(node: number) {
   const current = archive();
   if (current == null) return;
@@ -342,13 +472,14 @@ export function reveal(node: number) {
     navigate(node);
     return;
   }
-  // A file named by the one in the viewer is shown where it is.
-  viewer.set(null);
+  setFull(false);
   const parent = current.parent(node) ?? current.root;
   if (parent !== currentFolder()) {
     go({ folder: parent }, node);
+    lookAt(node);
     return;
   }
+  lookAt(node);
   const row = listing()?.selectNode(node);
   if (row != null) {
     changeSelection((l) => l.selectedCount);
@@ -377,7 +508,7 @@ function searchArchive(text: string) {
   const current = place();
   const searching = "search" in current;
   if (text === "") {
-    if (searching) goBack();
+    if (searching) leaveSearch();
     return;
   }
   const next: Place = { search: { text, ...searchOptions(), within: null } };
@@ -432,7 +563,7 @@ export function setSearchMode(mode: SearchMode) {
     if (text) searchArchive(text);
   } else if ("search" in current) {
     const text = current.search.text;
-    goBack();
+    leaveSearch();
     setTextFilter(text);
   }
 }
@@ -466,8 +597,6 @@ export function toggleSort(key: SortKey) {
 }
 
 function setListing(next: Listing | null) {
-  // The viewer steps through the rows of the listing it opened on.
-  if (next !== listing()) viewer.set(null);
   if (next) {
     const key = autoKey(place());
     if (!autoViews().has(key)) autoViews.update((all) => new Map(all).set(key, next.thumbnailShare >= GRID_SHARE ? "grid" : "list"));
@@ -517,17 +646,22 @@ function changeSelection(change: (current: Listing) => number) {
   selectionRevision.update((n) => n + 1);
 }
 
-/** The node the inspector shows: the selected row when exactly one is. */
-export const inspectedNode = () => {
+/** The only row selected, `null` when none or several are. */
+export const selectedRow = (): Row | null => {
   selectionRevision();
-  return selectedCount() === 1 ? (listing()?.firstSelected() ?? null) : null;
+  const current = listing();
+  const row = selectedCount() === 1 ? current?.anchorRow : null;
+  return current && row != null && current.isSelected(row) ? (current.rows(row, row + 1)[0] ?? null) : null;
 };
 
-/** Selects one row. A plain press reports both a selection change and a press; the second is a no-op. */
+/** Selects one row, and shows it when it is a file. A plain press reports both a selection change and a press; the second
+ * is a no-op. */
 export const selectRow = (row: number) => {
   const current = listing();
-  if (current && selectedCount() === 1 && current.anchorRow === row && current.isSelected(row)) return;
-  changeSelection((l) => l.select(row));
+  if (!current) return;
+  if (!(selectedCount() === 1 && current.anchorRow === row && current.isSelected(row))) changeSelection((l) => l.select(row));
+  const target = current.rows(row, row + 1)[0];
+  if (target && !target.isDir) lookAt(target.node);
 };
 export const toggleRow = (row: number) => changeSelection((l) => l.toggle(row));
 export const extendSelection = (row: number) => changeSelection((l) => l.extend(row));
@@ -726,55 +860,45 @@ export function setExpanded(node: number, open: boolean, follow = false) {
   expansions.update((all) => new Map(all).set(folder, next));
 }
 
-/** What the viewer shows: its row and where it is among the listing's files that open in it; `null` while it is closed. */
-export const viewerState = () => {
-  const now = viewer();
-  return now ? { row: now.rows[now.index], index: now.index, count: now.rows.length } : null;
-};
-
-/** Opens the viewer on row `row` when its file has something to view, selecting it; returns whether it has. */
-export function openViewer(row: number): boolean {
-  const current = listing();
-  if (current == null || !isViewable(current.rows(row, row + 1)[0])) return false;
-  const rows = current.viewableRows();
-  const index = rows.indexOf(row);
-  if (index < 0) return false;
-  selectRow(row);
-  viewer.set({ rows, index });
-  return true;
-}
-
-/** Opens the viewer on the selected row. */
-export function viewSelected() {
-  const row = listing()?.anchorRow;
-  if (row != null) openViewer(row);
-}
-
-/** Whether the file of a row opens in the viewer. */
-export const isViewable = (row: Row | undefined) => row != null && (archive()?.isViewable(row.node) ?? false);
-
 /** Whether a row draws as a thumbnail: a texture or a model. */
 export const hasThumbnail = (row: Row | undefined) => row?.kind === "tex" || row?.kind === "mesh";
 
-/** Shows the file `step` places away among the listing's that open in the viewer, selecting it; stops at either end. */
-export function stepViewer(step: number) {
-  const now = viewer();
-  if (now == null) return;
-  const index = Math.max(0, Math.min(now.rows.length - 1, now.index + step));
-  if (index === now.index) return;
+/** Shows the file of row `row` over the whole window. */
+export function viewRow(row: number) {
+  if (listing()?.rows(row, row + 1)[0]?.isDir !== false) return;
+  selectRow(row);
+  setFull(true);
+}
+
+/** Gives the listing its room back, and the keyboard at the file shown. */
+export function endFull() {
+  if (!isFull()) return;
+  const node = activeTab()?.node;
+  const row = node == null ? null : listing()?.rowOf(node);
   batch(() => {
-    viewer.set({ ...now, index });
-    selectRow(now.rows[index]);
-    focusRequest.set({ row: now.rows[index], select: true, keyboard: false });
+    setFull(false);
+    if (row != null) focusRequest.set({ row, select: true });
   });
 }
 
-/** Closes the viewer; the listing takes the keyboard back at the row it showed. */
-export function closeViewer() {
-  const now = viewer();
-  if (now == null) return;
+/** Gives the listing the keyboard, where it was. */
+export const focusListing = () => focusRequest.set({ row: listing()?.anchorRow ?? 0, select: false });
+
+const viewable = new WeakMap<Listing, readonly number[]>();
+
+/** Shows the listing's file before (`-1`) or after the one on screen, among those with something to view. */
+export function stepFile(step: 1 | -1) {
+  const current = listing();
+  const node = activeTab()?.node;
+  const from = node == null ? null : current?.rowOf(node);
+  if (!current || from == null) return;
+  if (!viewable.has(current)) viewable.set(current, current.viewableRows());
+  const rows = viewable.get(current)!;
+  const after = rows.findIndex((row) => row > from);
+  const next = step > 0 ? rows[after] : rows.slice(0, after < 0 ? undefined : after).filter((row) => row < from).at(-1);
+  if (next == null) return;
   batch(() => {
-    viewer.set(null);
-    focusRequest.set({ row: now.rows[now.index], select: true });
+    selectRow(next);
+    focusRequest.set({ row: next, select: true, keyboard: false });
   });
 }

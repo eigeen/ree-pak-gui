@@ -2,10 +2,11 @@
 mod json;
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     fmt::{Display, Write},
 };
 
+use crate::links;
 use ree_formats::is_path;
 use ree_rsz::{Array, Fields, Guid, Node, Object, Objects, State, Value};
 
@@ -128,6 +129,51 @@ impl Text {
         serde_json::from_str(&text).unwrap_or(text)
     }
 
+    /// Where the GUID on `line` is, for what has one of its own or names one.
+    pub fn place(&self, line: u32) -> Option<links::Place> {
+        match self.lines.get(line as usize)?.1 {
+            Place::Node(index) => Some(links::Place::Node(index)),
+            Place::Value(index) => Some(links::Place::Value(index)),
+            _ => None,
+        }
+    }
+
+    /// The line `place` is on; `None` for an object nothing leads to, which is not written.
+    pub fn line_of(&self, place: links::Place) -> Option<u32> {
+        self.lines_of(&[place])[0]
+    }
+
+    pub fn lines_of(&self, places: &[links::Place]) -> Vec<Option<u32>> {
+        let wanted: HashSet<u32> = places.iter().filter_map(|place| if let links::Place::Value(index) = place { Some(*index) } else { None }).collect();
+        let values = self.lines.iter().zip(0..).filter_map(|(&(_, place), line)| match place {
+            Place::Value(index) if wanted.contains(&index) => Some((index, line)),
+            _ => None,
+        });
+        let values: HashMap<u32, u32> = values.collect();
+        let line = |place: &links::Place| match place {
+            links::Place::Node(index) => self.nodes.get(index).copied(),
+            links::Place::Value(index) => values.get(index).copied(),
+            links::Place::Message(_) => None,
+        };
+        places.iter().map(line).collect()
+    }
+
+    /// Whether there is a GUID in it that others can have too.
+    pub fn has_guids(&self) -> bool {
+        !self.nodes.is_empty() || self.marks.iter().any(|mark| mark.kind == MarkKind::Guid)
+    }
+
+    /// The GUID `mark` is on.
+    pub fn guid(&self, objects: &Objects, mark: &Mark) -> Option<Guid> {
+        match self.lines[mark.line as usize].1 {
+            Place::Value(index) if mark.kind == MarkKind::Guid => match objects.value(index) {
+                Value::Guid(guid) | Value::GameObject(guid) => Some(guid),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
     /// What there is to know about `line`. `objects` are the ones this is the text of.
     pub fn details(&self, objects: &Objects, line: u32) -> Option<Details> {
         let place = self.lines.get(line as usize)?.1;
@@ -173,7 +219,7 @@ impl Text {
         }
         let first = self.marks.partition_point(|mark| mark.line < line);
         let marks = self.marks[first..].iter().take_while(|mark| mark.line == line);
-        details.link = marks.copied().find(|mark| matches!(mark.kind, MarkKind::File | MarkKind::Object));
+        details.link = marks.copied().find(|mark| matches!(mark.kind, MarkKind::File | MarkKind::Object | MarkKind::Guid));
         Some(details)
     }
 }
@@ -403,7 +449,7 @@ fn list(parts: impl Iterator<Item = impl Display>) -> String {
 }
 
 /// A type's name without its namespace.
-fn short(name: &str) -> &str {
+pub fn short(name: &str) -> &str {
     let end = name.find(['<', '`', '[']).unwrap_or(name.len());
     name[..end].rfind('.').map_or(name, |dot| &name[dot + 1..])
 }

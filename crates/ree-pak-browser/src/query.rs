@@ -1,4 +1,5 @@
 mod paths;
+mod quick;
 mod text;
 
 pub(crate) use text::TextCache;
@@ -94,12 +95,18 @@ pub struct PakCount {
     pub count: u64,
 }
 
+/// The first folder of each chain listed as one row, by its last.
+pub type FolderChains = FxHashMap<NodeId, NodeId>;
+
 #[derive(Debug, Default)]
 pub struct QueryResult {
     pub nodes: Vec<NodeId>,
     pub matched_folders: MatchedFolders,
     /// For a folder listing, how deep each row is in the outline (0 for the folder's own items); empty when flat.
     pub depths: Vec<u16>,
+    /// For a row that stands for a chain of folders, each holding only the next (`A / B / C`), the first of them; the row
+    /// itself is the last.
+    pub chains: FolderChains,
     pub kind_counts: Vec<KindCount>,
     pub pak_counts: Vec<PakCount>,
 }
@@ -117,7 +124,7 @@ fn lowercase(text: &str, out: &mut String) {
 
 impl Archive {
     /// Scan only the rows in the current listing, including any open descendants.
-    pub fn find_rows(&self, nodes: &[NodeId], text: &str, limit: u32) -> (Vec<u32>, u32) {
+    pub fn find_rows(&self, nodes: &[NodeId], chains: &FolderChains, text: &str, limit: u32) -> (Vec<u32>, u32) {
         let mut rows = Vec::new();
         let mut total = 0;
         if text.is_empty() {
@@ -136,7 +143,10 @@ impl Archive {
                 *slot = &self.tree().get(id).name;
             }
             for (offset, raw) in names[..ids.len()].iter().enumerate() {
-                lowercase(raw, &mut name);
+                match chains.get(&ids[offset]) {
+                    Some(&first) => lowercase(&self.chain_name(first, ids[offset]), &mut name),
+                    None => lowercase(raw, &mut name),
+                }
                 if finder.find(name.as_bytes()).is_some() {
                     if total < limit {
                         rows.push((batch * BATCH + offset) as u32);
@@ -153,6 +163,7 @@ impl Archive {
         let matches = self.text_cache.matches(tree, &query.filter, &query.source)?;
         let mut nodes = Vec::new();
         let mut depths = Vec::new();
+        let mut chains = FolderChains::default();
         let mut kinds = FxHashMap::<&str, u64>::default();
         let mut paks = vec![0; self.paks().len()];
         // Without text, preserve the original facet totals, including unchecked kinds and paks.
@@ -178,8 +189,8 @@ impl Archive {
 
         match &query.source {
             QuerySource::Folder(dir) => {
-                self.outline(query, *dir, 0, sort, descending, &mut keep, &mut nodes, &mut depths);
-                return Ok(QueryResult { nodes, depths, matched_folders: matches, ..counts(kinds, paks) });
+                self.outline(query, *dir, 0, sort, descending, &matches, &mut keep, &mut nodes, &mut depths, &mut chains);
+                return Ok(QueryResult { nodes, depths, chains, matched_folders: matches, ..counts(kinds, paks) });
             }
             QuerySource::Pak(pak) => {
                 if let Some(files) = &matches.pak_files {
@@ -238,8 +249,44 @@ impl Archive {
         selection.reordered(&shown, nodes)
     }
 
+    /// The names of a chain of folders as one, `A / B / C`.
+    pub fn chain_name(&self, first: NodeId, last: NodeId) -> String {
+        let mut names = vec![&*self.tree().get(last).name];
+        let mut node = last;
+        while node != first {
+            node = self.tree().get(node).parent;
+            names.push(&self.tree().get(node).name);
+        }
+        names.reverse();
+        names.join(" / ")
+    }
+
+    /// The last of the chain of folders that starts at `folder`, each holding nothing `visible` but the next.
+    fn chain_end(&self, folder: NodeId, visible: impl Fn(NodeId) -> bool) -> NodeId {
+        let mut last = folder;
+        loop {
+            let mut items = self.tree().children(last).iter().copied().filter(|&id| visible(id));
+            match (items.next(), items.next()) {
+                (Some(only), None) if self.is_dir(only) => last = only,
+                _ => return last,
+            }
+        }
+    }
+
+    /// The row an unfiltered folder listing shows `node` as: itself, or the end of the chain it starts or is in.
+    pub fn listed_as(&self, node: NodeId) -> NodeId {
+        if self.is_dir(node) { self.chain_end(node, |_| true) } else { node }
+    }
+
+    /// The nearest folder above `node` that lists more than the chain leading to it.
+    pub fn folder_above(&self, node: NodeId) -> Option<NodeId> {
+        std::iter::successors(self.parent(node), |&dir| self.parent(dir))
+            .find(|&dir| dir == self.root() || self.tree().children(dir).len() != 1)
+    }
+
     /// Lists `dir`'s items in order, each opened folder's items right under it one level deeper, as Finder's list
-    /// view shows a folder opened in place. Each level is sorted on its own, folders first.
+    /// view shows a folder opened in place. Each level is sorted on its own, folders first; a folder holding only another
+    /// is one row with it.
     #[allow(clippy::too_many_arguments)]
     fn outline(
         &self,
@@ -248,17 +295,23 @@ impl Archive {
         depth: u16,
         sort: SortKey,
         descending: bool,
+        matches: &MatchedFolders,
         keep: &mut impl FnMut(NodeId) -> bool,
         nodes: &mut Vec<NodeId>,
         depths: &mut Vec<u16>,
+        chains: &mut FolderChains,
     ) {
         let tree = self.tree();
         let level: Vec<NodeId> = tree.children(dir).iter().copied().filter(|&id| keep(id)).collect();
-        for id in tree.sorted_nodes(&level, sort, descending) {
+        for first in tree.sorted_nodes(&level, sort, descending) {
+            let id = if tree.get(first).is_dir() { self.chain_end(first, |id| matches.visible(id)) } else { first };
+            if id != first {
+                chains.insert(id, first);
+            }
             nodes.push(id);
             depths.push(depth);
             if query.is_expanded(id) && tree.get(id).is_dir() {
-                self.outline(query, id, depth + 1, sort, descending, keep, nodes, depths);
+                self.outline(query, id, depth + 1, sort, descending, matches, keep, nodes, depths, chains);
             }
         }
     }

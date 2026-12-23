@@ -64,7 +64,8 @@ function FilterMenu<T>(props: {
   );
 }
 
-export function FilterMenus() {
+/** The filters; without room the one by pak shows only while it is on. */
+export function FilterMenus(props: { pak: boolean }) {
   const kinds = () => {
     return (currentListing()?.kindCounts() ?? []).map(({ kind, count }) => ({
       value: kind,
@@ -80,7 +81,7 @@ export function FilterMenus() {
   return (
     <>
       <FilterMenu title={t("filter.kind")} entries={kinds()} chosen={filter().kinds} onChange={(next) => setFilter({ ...filter(), kinds: next })} />
-      <If when={!("pak" in currentPlace())}>
+      <If when={!("pak" in currentPlace()) && (props.pak || filter().paks.length > 0)}>
         <FilterMenu title={t("filter.pak")} entries={paks()} chosen={filter().paks} onChange={(next) => setFilter({ ...filter(), paks: next })} />
       </If>
     </>

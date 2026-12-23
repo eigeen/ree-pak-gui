@@ -5,6 +5,7 @@
 mod contents;
 mod file_lists;
 mod jobs;
+mod links;
 mod logs;
 use jobs::{OutputJob, Repack, RepackPlan, RepackPreparation};
 mod sound;
@@ -37,7 +38,7 @@ fn native(registry: &mut Registry) {
     registry.module::<Repack>().class::<RepackPreparation>().class::<RepackPlan>().class::<OutputJob>();
     registry.module::<Desktop>().module::<FileLists>().class::<FileListFetch>().class::<ReadyList>()
         .class::<Archive>().class::<Listing>().class::<Export>()
-        .class::<contents::Contents>()
+        .class::<contents::Contents>().class::<links::LinkScan>().class::<links::Links>().class::<links::LinkUses>()
         .class::<Texture>().register::<TextureImage>();
 }
 
@@ -239,6 +240,24 @@ impl Archive {
         self.inner.parent(node)
     }
 
+    /// The folder to go up to from `node`: past those that hold only the way to it, listed as one row with it.
+    pub fn folder_above(&self, node: u32) -> Option<u32> {
+        self.inner.folder_above(node)
+    }
+
+    /// The files whose names hold every word of `text`, the best `limit` of them in order.
+    pub async fn find_files(this: Instance<Self>, text: String, limit: u32) -> Result<Vec<Row>, String> {
+        let archive = this.with(|archive| Arc::clone(&archive.inner));
+        blocking(move || archive.find_files(&text, limit as usize).into_iter().filter_map(|node| row(&archive, node, true)).collect())
+            .await
+            .map_err(|error| error.to_string())
+    }
+
+    /// The file of a hash as `details` gives it, whatever it is named; `null` when no pak has it.
+    pub fn node_of_hash(&self, hash: String) -> Option<u32> {
+        self.inner.node_of_hash(u64::from_str_radix(&hash, 16).ok()?)
+    }
+
     /// The path inside the game (`natives/STM/...`), empty for the top folder.
     pub fn path(&self, node: u32) -> String {
         self.inner.path(node)
@@ -287,6 +306,7 @@ impl Archive {
                 archive,
                 query,
                 nodes: Arc::new(result.nodes),
+                chains: result.chains,
                 matched_folders: result.matched_folders,
                 depths: result.depths,
                 box_base: browser::Selection::new(0),
@@ -317,6 +337,11 @@ impl Archive {
     }
 
     /// Reads the whole of file `node` for what it lists: messages, materials, motions, objects, or the files it names.
+    /// Finds where the GUIDs in the archive's files lead, objects read by the downloaded types of `game`.
+    pub fn link_scan(&self, game: String) -> links::LinkScan {
+        links::LinkScan::new(Arc::clone(&self.inner), game)
+    }
+
     /// Objects are read by the downloaded types of `game`.
     pub async fn contents(this: Instance<Self>, node: u32, game: Option<String>) -> Result<contents::Contents, String> {
         let archive = this.with(|archive| Arc::clone(&archive.inner));
@@ -357,6 +382,7 @@ pub struct Listing {
     nodes: Arc<Vec<u32>>,
     /// Each row's depth in a folder listing's outline; empty for flat listings.
     depths: Vec<u16>,
+    chains: browser::FolderChains,
     matched_folders: browser::MatchedFolders,
     selection: browser::Selection,
     /// The selection a drag's box began on, which each step of the box adds its rows to.
@@ -412,7 +438,7 @@ impl Listing {
 
     /// First matching row indices and the full hit count in this outline.
     pub fn find(&self, text: String, limit: u32) -> FindResult {
-        let (rows, total) = self.archive.find_rows(&self.nodes, &text, limit);
+        let (rows, total) = self.archive.find_rows(&self.nodes, &self.chains, &text, limit);
         FindResult { rows, total }
     }
 
@@ -438,6 +464,9 @@ impl Listing {
                 let mut row = row(&self.archive, node, self.query.flat())?;
                 row.depth = self.depths.get(index).copied().unwrap_or(0).into();
                 row.expanded = row.is_dir && self.query.is_expanded(node);
+                if let Some(&first) = self.chains.get(&node) {
+                    row.name = self.archive.chain_name(first, node);
+                }
                 Some(row)
             })
             .collect()
@@ -494,9 +523,10 @@ impl Listing {
         0
     }
 
-    /// The row of `node`, `null` when the listing does not show it.
+    /// The row of `node`, or of the chain of folders it is in; `null` when the listing does not show it.
     pub fn row_of(&self, node: u32) -> Option<u32> {
-        self.nodes.iter().position(|&n| n == node).map(|index| index as u32)
+        let row = |node| self.nodes.iter().position(|&n| n == node).map(|index| index as u32);
+        row(node).or_else(|| row(self.archive.listed_as(node)))
     }
 
     /// The row of the folder opened in place that row `index` is listed under, `null` at the outline's top level.
@@ -514,9 +544,9 @@ impl Listing {
 
     /// Selects `node` alone; returns its row, `null` when it is not in this folder.
     pub fn select_node(&mut self, node: u32) -> Option<u32> {
-        let index = self.nodes.iter().position(|&n| n == node)?;
-        self.selection.select_only(index);
-        Some(index as u32)
+        let index = self.row_of(node)?;
+        self.selection.select_only(index as usize);
+        Some(index)
     }
 
     /// Bank actions apply only when every selected row is an audio bank.

@@ -99,6 +99,6 @@ pub(crate) fn is_objects_name(name: &str) -> bool {
 }
 
 /// The number after a file's kind.
-fn version(path: &str) -> Option<u32> {
+pub(crate) fn version(path: &str) -> Option<u32> {
     path.rsplit('/').next()?.split('.').nth(2)?.parse().ok()
 }

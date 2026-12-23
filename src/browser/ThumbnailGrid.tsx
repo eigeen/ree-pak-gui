@@ -17,12 +17,13 @@ import {
   currentPlace,
   extendSelection,
   hasThumbnail,
-  openViewer,
   requestedFocus,
   reveal,
   selectionChanged,
   selectRow,
   toggleRow,
+  viewRow,
+  goToFile,
 } from "../store";
 import { RowMenu } from "./FileTable";
 import { listingError } from "./listing";
@@ -88,11 +89,10 @@ export function ThumbnailGrid() {
     return current && row >= 0 && row < current.length ? current.rows(row, row + 1)[0] : undefined;
   };
 
-  // A folder opens, a file with something to view opens in the viewer; in a flat listing another file opens its folder.
+  // A folder opens, a file stays in a tab of its own.
   const open = (row: number) => {
     const target = rowAt(row);
-    if (openViewer(row)) return;
-    if (target && (target.isDir || listing()?.flat)) reveal(target.node);
+    if (target) target.isDir ? reveal(target.node) : goToFile(target.node);
   };
 
   const moveTo = (row: number, extend = false) => {
@@ -126,7 +126,7 @@ export function ThumbnailGrid() {
         home: () => moveTo(0),
         end: () => moveTo(Number.MAX_SAFE_INTEGER),
         enter: () => cursor != null && open(cursor),
-        space: () => cursor != null && openViewer(cursor),
+        space: () => cursor != null && viewRow(cursor),
         escape: clearSelection,
         "mod+c": () => void copySelectedPaths(),
       },

@@ -1,5 +1,6 @@
 //! What the inspector lists of a file: its messages, materials, motions, objects, or the files it names.
 use super::*;
+use super::links::{Connected, LinkTarget, Links, MessageText};
 use browser::{
     contents::{Contents as Source, Reference},
     objects,
@@ -32,6 +33,8 @@ impl From<&Reference> for FileReference {
 #[derive(Debug, Clone, JsObject)]
 pub struct MessageRow {
     pub index: u32,
+    /// The GUID others name it by.
+    pub guid: String,
     pub name: String,
     pub text: String,
 }
@@ -91,6 +94,12 @@ pub enum ObjectMarkKind {
     Missing,
     /// Leads to an object written on another line.
     Object,
+    /// The GUID of a message.
+    Message,
+    /// A GUID that leads to one other place.
+    Linked,
+    /// A GUID that is in more places, none of them the one to go to.
+    Shared,
 }
 
 /// Text on a line of objects that means more than its syntax tells.
@@ -100,8 +109,10 @@ pub struct ObjectMark {
     pub start: u32,
     pub end: u32,
     pub kind: ObjectMarkKind,
-    /// The path or the name it stands for, of a file or an object.
+    /// What it stands for: the path or the name of a file or an object, the text of a message, or the GUID.
     pub target: Option<String>,
+    /// The other places a shared GUID is in.
+    pub others: u32,
 }
 
 /// More about a line of objects than it says.
@@ -121,6 +132,12 @@ pub struct ObjectDetails {
     pub written_at: Option<u32>,
     /// What in the line leads there, or to the file.
     pub link: Option<ObjectMark>,
+    /// The message the GUID is of.
+    pub message: Option<MessageText>,
+    /// The place the GUID leads to.
+    pub leads_to: Option<LinkTarget>,
+    /// The other places the GUID is in.
+    pub others: u32,
 }
 
 /// The objects of a file as text, with what each line stands for.
@@ -129,11 +146,26 @@ pub struct ObjectText {
     inner: objects::Text,
     objects: Arc<Objects>,
     archive: Arc<browser::Archive>,
+    node: u32,
     path: String,
+    connected: Option<Connected>,
 }
 
 impl ObjectText {
     fn mark(&self, mark: &objects::Mark, is_there: bool) -> ObjectMark {
+        let mark_as = |kind, target, others| ObjectMark { line: mark.line, start: mark.start, end: mark.end, kind, target, others };
+        if let Some(connected) = &self.connected
+            && let Some(guid) = self.inner.guid(&self.objects, mark)
+        {
+            let link = connected.link(&self.archive, guid, self.node, self.inner.place(mark.line));
+            if let Some(message) = link.message {
+                return mark_as(ObjectMarkKind::Message, Some(message.label()), link.others);
+            }
+            if link.others > 0 {
+                let kind = if link.leads_to.is_some() { ObjectMarkKind::Linked } else { ObjectMarkKind::Shared };
+                return mark_as(kind, Some(guid.to_string()), link.others);
+            }
+        }
         let kind = match mark.kind {
             objects::MarkKind::Name => ObjectMarkKind::Name,
             objects::MarkKind::Type => ObjectMarkKind::Type,
@@ -144,7 +176,7 @@ impl ObjectText {
             objects::MarkKind::Object => ObjectMarkKind::Object,
         };
         let leads = matches!(mark.kind, objects::MarkKind::File | objects::MarkKind::Object);
-        ObjectMark { line: mark.line, start: mark.start, end: mark.end, kind, target: leads.then(|| self.inner.marked(mark)) }
+        mark_as(kind, leads.then(|| self.inner.marked(mark)), 0)
     }
 }
 
@@ -187,9 +219,37 @@ impl ObjectText {
         self.inner.doubts.iter().map(|doubt| ObjectDoubt { line: doubt.line, unread: doubt.is_unread }).collect()
     }
 
+    /// Whether a GUID is in it that can lead somewhere.
+    #[getter]
+    pub fn has_guids(&self) -> bool {
+        self.inner.has_guids()
+    }
+
+    /// Has the marks and details say where GUIDs lead, messages in the first of `languages` their file has; tells whether
+    /// they did not yet.
+    pub async fn connect(this: Instance<Self>, links: Instance<Links>, languages: Vec<u32>) -> Result<bool, String> {
+        let (links, archive) = (links.with(|links| Arc::clone(&links.inner)), this.with(|text| Arc::clone(&text.archive)));
+        if this.with(|text| text.connected.as_ref().is_some_and(|connected| connected.is_of(&links, &languages))) {
+            return Ok(false);
+        }
+        let guids: Vec<_> = this.with(|text| text.inner.marks.iter().filter_map(|mark| text.inner.guid(&text.objects, mark)).collect());
+        let connected = blocking(move || Connected::new(links, &archive, guids, languages)).await.map_err(|error| error.to_string())?;
+        this.with_mut(|text| text.connected = Some(connected));
+        Ok(true)
+    }
+
+    /// The line a target in this file is on, `null` when it is not written.
+    pub fn line_of(&self, target: LinkTarget) -> Option<u32> {
+        self.inner.line_of(target.place())
+    }
+
     /// `null` for a line that only closes others.
     pub fn details(&self, line: u32) -> Option<ObjectDetails> {
         let details = self.inner.details(&self.objects, line)?;
+        let link = match (&self.connected, details.guid) {
+            (Some(connected), Some(guid)) => connected.link(&self.archive, guid, self.node, self.inner.place(line)),
+            _ => Default::default(),
+        };
         Some(ObjectDetails {
             value: details.value,
             type_name: details.type_name,
@@ -199,6 +259,9 @@ impl ObjectText {
             guid: details.guid.map(|guid| guid.to_string()),
             color: details.color.map(|[r, g, b, a]| format!("#{r:02x}{g:02x}{b:02x}{a:02x}")),
             written_at: details.written_at,
+            message: link.message,
+            leads_to: link.leads_to,
+            others: link.others,
         })
     }
 }
@@ -215,6 +278,7 @@ pub struct ObjectDoubts {
 pub struct Contents {
     source: Source,
     archive: Arc<browser::Archive>,
+    node: u32,
     path: String,
     needs_types: bool,
 }
@@ -228,7 +292,7 @@ impl Contents {
             types
         };
         let source = archive.contents(node, asked).map_err(|error| error.to_string())?;
-        Ok(Self { source, path: archive.path(node), archive, needs_types })
+        Ok(Self { source, node, path: archive.path(node), archive, needs_types })
     }
 
     fn objects(&self) -> Option<&Arc<Objects>> {
@@ -290,7 +354,7 @@ impl Contents {
         let Source::Messages(file) = &self.source else { return Vec::new() };
         let row = |index: u32| {
             let message = file.messages.get(index as usize)?;
-            Some(MessageRow { index, name: message.name.clone(), text: message.texts.get(language as usize)?.clone() })
+            Some(MessageRow { index, guid: ree_rsz::Guid(message.id).to_string(), name: message.name.clone(), text: message.texts.get(language as usize)?.clone() })
         };
         indices.into_iter().filter_map(row).collect()
     }
@@ -334,9 +398,9 @@ impl Contents {
 
     /// The objects as text; `null` for other contents.
     pub async fn object_text(this: Instance<Self>) -> Result<Option<Instance<ObjectText>>, String> {
-        let (objects, archive, path) = this.with(|contents| (contents.objects().cloned(), Arc::clone(&contents.archive), contents.path.clone()));
+        let (objects, archive, node, path) = this.with(|contents| (contents.objects().cloned(), Arc::clone(&contents.archive), contents.node, contents.path.clone()));
         let Some(objects) = objects else { return Ok(None) };
-        let text = blocking(move || ObjectText { inner: objects::Text::new(&objects), objects, archive, path }).await.map_err(|error| error.to_string())?;
+        let text = blocking(move || ObjectText { inner: objects::Text::new(&objects), objects, archive, node, path, connected: None }).await.map_err(|error| error.to_string())?;
         Ok(Some(Instance::new(text)))
     }
 

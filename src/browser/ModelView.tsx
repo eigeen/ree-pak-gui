@@ -1,7 +1,5 @@
-// A model's preview: one session (the loaded model, its camera and display options) shown either in the inspector or
-// in the viewer over the browser. Only one of the two draws at a time, and both draw the same uploaded meshes and textures, so
-// going full screen and back neither loads nor uploads anything again. Camera state and visibility outlive texture
-// reloads; switching files resets both.
+// A model's preview: its camera and what of it is hidden outlive texture reloads, and are as they were when its file is
+// shown again.
 import { computed, effect, gpuView, resource, Scroll, signal, Text, token, untracked, View, type Signal } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import { t } from "nsh/i18n";
@@ -12,8 +10,10 @@ import { Menu, MenuCheckboxItem, MenuContent, MenuLabel, MenuRadioItem, MenuSepa
 import { ChevronDown, ChevronRight, Icon } from "@/lib/ui/icons";
 import { CheckBox } from "../ui/CheckBox";
 import { Sliders } from "../ui/glyphs";
-import { closeViewer, currentArchive, viewerState, viewSelected } from "../store";
-import { formatCount, unreadableReason } from "./format";
+import { endFull } from "../store";
+import { isFull, setFull } from "../tabs";
+import { formatCount } from "./format";
+import { focusViewer } from "./viewerParts";
 import { createMotionSession, MotionBar, MotionButton, type MotionSession } from "./ModelMotion";
 
 const ModelScene = gpuView<
@@ -34,8 +34,8 @@ type Background = "theme" | "black" | "white";
 
 type Camera = { yaw: number; pitch: number; zoom: number };
 
-/** One model on screen: what loads it, how it is shown, and the camera both views share. */
-export interface ModelSession {
+/** One model on screen: what loads it, how it is shown, and its camera. */
+interface ModelSession {
   node: number;
   name: string;
   model: () => Model | null;
@@ -50,8 +50,8 @@ export interface ModelSession {
   motion: MotionSession;
 }
 
-/** The inspector's session, which the viewer draws in its place; `null` while it shows no model. */
-const inspected = signal<ModelSession | null>(null);
+/** How each model was left. */
+const left = new WeakMap<Archive, Map<number, { camera: Camera; hidden: Set<number> }>>();
 
 export function ModelView(props: { archive: Archive; node: number }) {
   const quality = signal<Resolution>("standard");
@@ -62,11 +62,16 @@ export function ModelView(props: { archive: Archive; node: number }) {
   const camera = signal<Camera>(START);
   const renderError = signal<number | null>(null);
   effect(() => {
-    void props.node;
-    void props.archive;
-    renderError.set(null);
-    camera.set(START);
-    hidden.set(new Set<number>());
+    const { archive, node } = props;
+    if (!left.has(archive)) left.set(archive, new Map());
+    const models = left.get(archive)!;
+    const before = models.get(node);
+    untracked(() => {
+      renderError.set(null);
+      camera.set(before?.camera ?? START);
+      hidden.set(before?.hidden ?? new Set<number>());
+    });
+    return () => models.set(node, untracked(() => ({ camera: camera(), hidden: hidden() })));
   });
   const loaded = resource(
     () => ({ archive: props.archive, node: props.node, resolution: quality() }),
@@ -95,58 +100,14 @@ export function ModelView(props: { archive: Archive; node: number }) {
     renderError,
     motion,
   }));
-  effect(() => {
-    const mine = session();
-    inspected.set(mine);
-    return () => {
-      if (untracked(inspected) === mine) inspected.set(null);
-    };
-  });
   return (
     <View class="flex-1">
       <View class="flex-1 overflow-hidden rounded-lg bg-field">
-        {/* One of the two draws at a time. */}
-        <If when={!viewerState()}>
-          <ModelCanvas session={session()} class="flex-1" onDoublePress={viewSelected} />
-        </If>
+        <ModelCanvas session={session()} class="flex-1" onDoublePress={() => (isFull() ? endFull() : setFull(true))} />
       </View>
       <MotionBar session={motion} />
       <ModelBar session={session()} />
     </View>
-  );
-}
-
-/** Model `node` in the viewer. */
-export function ModelStage(props: { node: number }) {
-  /** The inspector's session follows the row the viewer selects; until it does, it is of another model. */
-  const session = () => {
-    const now = inspected();
-    return now?.node === props.node ? now : null;
-  };
-  /** A file that cannot be read has no session, and says why instead. */
-  const unreadable = () => {
-    const details = currentArchive()?.details(props.node);
-    return details && "hash" in details ? unreadableReason(details) : null;
-  };
-  return (
-    <If
-      when={session()}
-      else={
-        <View class="flex-1 items-center justify-center">
-          <Text class="text-[13px] text-muted-foreground">{unreadable() ?? t("browser.loading")}</Text>
-        </View>
-      }
-    >
-      {(now) => (
-        <>
-          <ModelCanvas session={now()} class="flex-1" onDoublePress={closeViewer} />
-          <View class="px-3">
-            <MotionBar session={now().motion} />
-            <ModelBar session={now()} />
-          </View>
-        </>
-      )}
-    </If>
   );
 }
 
@@ -157,7 +118,6 @@ function ModelBar(props: { session: ModelSession }) {
   const materialCount = computed(() => s().model()?.materials.length ?? 0);
   return (
     <View class="h-10 flex-row items-center gap-1">
-      {/* First, so its panel opens beside the inspector and leaves the model in sight. */}
       <If when={s().model()?.hasBones}><MotionButton session={s().motion} /></If>
       <MeshMenu meshes={meshes()} hidden={s().hidden()} onChange={(next) => s().hidden.set(next)} />
       <Text class="flex-1 text-xs text-subtle line-clamp-1">{materialCount() === 1 ? t("model.oneMaterial") : t("preview.materials", { count: formatCount(materialCount()) })}</Text>
@@ -233,6 +193,7 @@ function ModelCanvas(props: { session: ModelSession; class: string; onDoublePres
           }}
           onStartShouldSetResponder={() => true}
           onResponderGrant={(event) => {
+            focusViewer();
             const now = Date.now();
             const twice = now - lastPress.time < 350 && Math.hypot(event.pageX - lastPress.x, event.pageY - lastPress.y) < 6;
             lastPress = { time: twice ? 0 : now, x: event.pageX, y: event.pageY };

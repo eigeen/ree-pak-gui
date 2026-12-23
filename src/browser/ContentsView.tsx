@@ -1,20 +1,28 @@
 // What a file holds, as lists: messages in one language, materials with their textures and parameters, motions, objects,
 // or the files it names. A row that names a file goes to it.
-import { computed, effect, List, locale, signal, Text, token, View, type ReadonlyListSource, type Signal } from "nsh";
-import { Button as BaseButton } from "nsh/base";
+import { computed, Clipboard, effect, List, signal, Text, token, untracked, View, type ListRef, type ReadonlyListSource, type Signal } from "nsh";
+import { Button as BaseButton, ContextMenu } from "nsh/base";
 import { t } from "nsh/i18n";
 import type { Archive, Contents, FileReference, MaterialParameter, MessageRow } from "ree-native";
 
 import { Button } from "@/components/ui/button";
-import { Menu, MenuContent, MenuRadioItem, MenuTrigger } from "@/components/ui/menu";
+import { Menu, MenuContent, MenuSeparator, menuPopup, MenuRadioItem, MenuTrigger } from "@/components/ui/menu";
 import { ChevronDown, ChevronRight, Icon } from "@/lib/ui/icons";
 import { Bar, countOf, createSearch, FileRow, holds, Nothing, ROW_HEIGHT } from "./contentsParts";
 import { formatCount } from "./format";
+import { languageName, pickLanguage, wantedLanguages } from "./languages";
+import { askUses } from "../links";
 import { currentGame } from "../lists";
+import { landed } from "../store";
 import { typesUrl } from "../types";
+import { keepActive } from "../tabs";
+import { ShortcutItem } from "./ExportItems";
 import { ObjectsView } from "./ObjectsView";
 import { TypesOffer } from "./TypesOffer";
+import { useTools, type FileViewState } from "./viewerParts";
 
+/** How long a message gone to stands out. */
+const SHOWN = 1500;
 /** Messages read from Rust in one call. */
 const BLOCK = 64;
 
@@ -24,11 +32,11 @@ export const namesFiles = (contents: Contents) => contents.kind === "objects" &&
 /** What the contents are called: objects, too, when only their types are missing. */
 export const contentsLabel = (contents: Contents) => t(`contents.${contents.count ? contents.kind : "objects"}`);
 
-type Props = { archive: Archive; contents: Contents; /** With room for columns. */ wide?: boolean };
+type Props = { archive: Archive; contents: Contents; view: FileViewState; /** With room for columns. */ wide: boolean };
 
-/** The contents, under the offer of the types that would show more of them. `references` for the files named in one that
- * holds more than those. */
-export function ContentsPane(props: Props & { references: boolean }) {
+/** The contents, under the offer of the types that would show more of them; in one that holds more than the files it
+ * names, those by themselves in the view for them. */
+export function ContentsPane(props: Props) {
   const wanted = () => (props.contents.needsTypes && typesUrl(currentGame()) != null ? currentGame() : null);
   return (
     <View class="flex-1">
@@ -38,47 +46,36 @@ export function ContentsPane(props: Props & { references: boolean }) {
   );
 }
 
-function ContentsView(props: Props & { references: boolean }) {
-  const kind = () => (props.references ? "references" : props.contents.kind);
+function ContentsView(props: Props) {
+  const kind = () => (props.view.mode === "references" ? "references" : props.contents.kind);
   return (
     <If when={kind() === "messages"} else={
       <If when={kind() === "materials"} else={
         <If when={kind() === "motions"} else={
-          <If when={kind() === "objects"} else={<References archive={props.archive} contents={props.contents} wide={props.wide} />}>
-            <ObjectsView contents={props.contents} wide={props.wide} />
+          <If when={kind() === "objects"} else={<References {...props} />}>
+            <ObjectsView contents={props.contents} view={props.view} />
           </If>
         }>
-          <Motions contents={props.contents} />
+          <Motions {...props} />
         </If>
       }>
-        <Materials archive={props.archive} contents={props.contents} wide={props.wide} />
+        <Materials {...props} />
       </If>
     }>
-      <Messages contents={props.contents} wide={props.wide} />
+      <Messages {...props} />
     </If>
   );
 }
 
-/** The languages by the engine's numbers, in their own words. */
-const LANGUAGES = [
-  "日本語", "English", "Français", "Italiano", "Deutsch", "Español", "Русский", "Polski", "Nederlands", "Português", "Português (Brasil)",
-  "한국어", "繁體中文", "简体中文", "Suomi", "Svenska", "Dansk", "Norsk", "Čeština", "Magyar", "Slovenčina", "العربية", "Türkçe", "Български",
-  "Ελληνικά", "Română", "ไทย", "Українська", "Tiếng Việt", "Bahasa Indonesia", "Fiction", "हिन्दी", "Español (Latinoamérica)",
-];
-const ENGLISH = 1;
-const CHINESE = 13;
-/** The language picked last, by the engine's number; until then the app's own. */
-const picked = signal<number | null>(null);
-
-function Messages(props: { contents: Contents; wide?: boolean }) {
-  const { query, list } = createSearch(() => props.contents);
+function Messages(props: Props) {
+  const search = createSearch(() => props.view);
+  const { query, onScroll } = search;
+  let list: ListRef | null = null;
   const languages = computed(() => props.contents.languages());
   const language = computed(() => {
-    const wanted = picked() ?? (locale().startsWith("zh") ? CHINESE : ENGLISH);
-    const found = [wanted, ENGLISH].map((number) => languages().indexOf(number)).find((index) => index >= 0);
+    const found = wantedLanguages().map((number) => languages().indexOf(number)).find((index) => index >= 0);
     return found ?? 0;
   });
-  const name = (number: number) => LANGUAGES[number] ?? String(number);
   const matching = computed(() => props.contents.matchingMessages(query().trim(), language()));
   const rows = computed<ReadonlyListSource<MessageRow>>(() => {
     const [contents, indices, index] = [props.contents, matching(), language()];
@@ -94,27 +91,60 @@ function Messages(props: { contents: Contents; wide?: boolean }) {
       },
     };
   });
-  return (
-    <View class="flex-1">
+  /** The message gone to, for a moment. */
+  const shown = signal<number | null>(null);
+  effect(() => {
+    landed();
+    const { memory } = props.view;
+    const index = memory.landing?.index;
+    if (index == null) return;
+    memory.landing = null;
+    query.set("");
+    // After the list is back at its top for the search that ended.
+    const timer = setTimeout(() => {
+      list?.scrollToIndex({ index: untracked(matching).indexOf(index), viewPosition: 0.3, animated: false });
+      shown.set(index);
+    });
+    const end = setTimeout(() => shown.set(null), SHOWN);
+    return () => {
+      clearTimeout(timer);
+      clearTimeout(end);
+    };
+  });
+  const chrome = menuPopup();
+  useTools(() => (
       <Bar query={query} count={countOf(matching().length, props.contents.count)}>
         <Menu>
           <MenuTrigger>
-            <Button variant="ghost" size="sm" icon={ChevronDown} accessibilityLabel={t("contents.language")}>{name(languages()[language()])}</Button>
+            <Button variant="ghost" size="sm" icon={ChevronDown} accessibilityLabel={t("contents.language")}>{languageName(languages()[language()])}</Button>
           </MenuTrigger>
           <MenuContent align="end" minWidth={180}>
             <Each of={languages()}>
-              {(number, index) => <MenuRadioItem checked={index() === language()} onSelect={() => picked.set(number())}>{name(number())}</MenuRadioItem>}
+              {(number, index) => <MenuRadioItem checked={index() === language()} onSelect={() => pickLanguage(number())}>{languageName(number())}</MenuRadioItem>}
             </Each>
           </MenuContent>
         </Menu>
       </Bar>
+  ));
+  return (
+    <View class="flex-1">
       <If when={!matching().length}><Nothing /></If>
-      <List ref={list} class="flex-1" each={rows()} estimatedItemSize={52} keyExtractor={(row) => String(row.index)}>
+      <List ref={(ref) => { list = ref; search.list(ref); }} onScroll={onScroll} class="flex-1" each={rows()} estimatedItemSize={52} keyExtractor={(row) => String(row.index)}>
         {(row) => (
-          <View selectable class={props.wide ? "flex-row gap-6 px-4 py-1.5" : "gap-0.5 px-4 py-1.5"}>
+          <ContextMenu
+            {...chrome}
+            trigger={
+          <View selectable class={`transition-colors ${row().index === shown() ? "bg-selected" : ""} ${props.wide ? "flex-row gap-6 px-4 py-1.5" : "gap-0.5 px-4 py-1.5"}`}>
             <Text class={`font-mono text-subtle ${props.wide ? "text-xs" : "text-[11px]"}`} style={props.wide ? { width: "36%" } : {}}>{row().name}</Text>
             <Text class={`text-[13px] ${props.wide ? "flex-1" : ""} ${row().text ? "text-foreground" : "text-subtle"}`}>{row().text || "—"}</Text>
           </View>
+            }
+          >
+            <ShortcutItem label={t("links.find")} onSelect={() => askUses(row().guid, row().text || row().name)} />
+            <MenuSeparator />
+            <ShortcutItem label={t("links.copyText")} disabled={!row().text} onSelect={() => void Clipboard.writeText(row().text)} />
+            <ShortcutItem label={t("links.copyGuid")} onSelect={() => void Clipboard.writeText(row().guid)} />
+          </ContextMenu>
         )}
       </List>
     </View>
@@ -134,7 +164,7 @@ const only = <Kind extends MaterialLine["kind"]>(line: MaterialLine, kind: Kind)
   line.kind === kind ? (line as Extract<MaterialLine, { kind: Kind }>) : null;
 
 function Materials(props: Props) {
-  const { query, list } = createSearch(() => props.contents);
+  const { query, list, onScroll } = createSearch(() => props.view);
   /** The materials folded, and those whose parameters are unfolded, by index. */
   const folded = signal(new Set<number>());
   const detailed = signal(new Set<number>());
@@ -148,6 +178,7 @@ function Materials(props: Props) {
     const next = new Set(set());
     if (!next.delete(index)) next.add(index);
     set.set(next);
+    keepActive();
   };
   const materials = computed(() => props.contents.materials());
   /** A search looks through everything, folded or not, and shows what it finds under its material. */
@@ -172,13 +203,13 @@ function Materials(props: Props) {
     });
     return { rows: out, shown };
   });
+  useTools(() => <Bar query={query} count={countOf(lines().shown, props.contents.count)} />);
   const unfolded = (line: MaterialLine) =>
     query().trim() ? true : line.kind === "material" ? !folded().has(line.index) : line.kind === "parameters" && detailed().has(line.index);
   return (
     <View class="flex-1">
-      <Bar query={query} count={countOf(lines().shown, props.contents.count)} />
       <If when={!lines().rows.length}><Nothing /></If>
-      <List ref={list} class="flex-1" each={lines().rows} estimatedItemSize={ROW_HEIGHT} keyExtractor={(line) => line.key}>
+      <List ref={list} onScroll={onScroll} class="flex-1" each={lines().rows} estimatedItemSize={ROW_HEIGHT} keyExtractor={(line) => line.key}>
         {(line) => (
           <If when={only(line(), "file")} else={
             <If when={only(line(), "parameter")} else={
@@ -232,15 +263,15 @@ function ParameterRow(props: { parameter: MaterialParameter }) {
   );
 }
 
-function Motions(props: { contents: Contents }) {
-  const { query, list } = createSearch(() => props.contents);
+function Motions(props: Props) {
+  const { query, list, onScroll } = createSearch(() => props.view);
   const all = computed(() => props.contents.motions().map((motion, index) => ({ ...motion, index })));
   const rows = computed(() => all().filter(({ name }) => holds(name, query().trim())));
+  useTools(() => <Bar query={query} count={countOf(rows().length, all().length)} />);
   return (
     <View class="flex-1">
-      <Bar query={query} count={countOf(rows().length, all().length)} />
       <If when={!rows().length}><Nothing /></If>
-      <List ref={list} class="flex-1" each={rows()} estimatedItemSize={ROW_HEIGHT} keyExtractor={(motion) => String(motion.index)}>
+      <List ref={list} onScroll={onScroll} class="flex-1" each={rows()} estimatedItemSize={ROW_HEIGHT} keyExtractor={(motion) => String(motion.index)}>
         {(motion) => (
           <View class="flex-row items-center gap-2 px-4" style={{ height: ROW_HEIGHT }}>
             <View selectable class="flex-1"><Text class="text-[13px] text-foreground line-clamp-1">{motion().name}</Text></View>
@@ -253,14 +284,14 @@ function Motions(props: { contents: Contents }) {
 }
 
 function References(props: Props) {
-  const { query, list } = createSearch(() => props.contents);
+  const { query, list, onScroll } = createSearch(() => props.view);
   const all = computed(() => props.contents.references());
   const rows = computed(() => all().filter(({ path }) => holds(path, query().trim())));
+  useTools(() => <Bar query={query} count={countOf(rows().length, all().length)} />);
   return (
     <View class="flex-1">
-      <Bar query={query} count={countOf(rows().length, all().length)} />
       <If when={!rows().length}><Nothing /></If>
-      <List ref={list} class="flex-1" each={rows()} estimatedItemSize={ROW_HEIGHT} keyExtractor={(file) => file.path}>
+      <List ref={list} onScroll={onScroll} class="flex-1" each={rows()} estimatedItemSize={ROW_HEIGHT} keyExtractor={(file) => file.path}>
         {(file) => <FileRow archive={props.archive} file={file()} wide={props.wide} />}
       </List>
     </View>

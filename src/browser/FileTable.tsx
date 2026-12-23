@@ -42,8 +42,6 @@ import {
   currentSort,
   currentTextFilter,
   extendSelection,
-  isViewable,
-  openViewer,
   requestedFocus,
   reveal,
   selectionChanged,
@@ -51,7 +49,8 @@ import {
   setExpanded,
   toggleRow,
   toggleSort,
-  viewSelected,
+  viewRow,
+  goToFile,
 } from "../store";
 import { ExportItems, shortcutLabel, ShortcutItem } from "./ExportItems";
 import { formatSize, itemCount } from "./format";
@@ -177,11 +176,10 @@ export function FileTable() {
     return now && row < now.listing.length ? now.at(row) : undefined;
   };
 
-  // A folder opens, a file with something to view opens in the viewer; in a flat listing another file opens its folder, with it selected.
+  // A folder opens, a file stays in a tab of its own.
   const open = (row: number) => {
     const target = rowAt(row);
-    if (openViewer(row)) return;
-    if (target && (target.isDir || listing()?.flat)) reveal(target.node);
+    if (target) target.isDir ? reveal(target.node) : goToFile(target.node);
   };
 
   /** Opens folder row `row` in place or closes it; `follow` keeps the keyboard cursor on the selection (the arrows). */
@@ -273,7 +271,7 @@ export function FileTable() {
         "shift+home": () => moveTo(0, true),
         "shift+end": () => moveTo(Number.MAX_SAFE_INTEGER, true),
         enter: () => cursor != null && open(cursor),
-        space: () => cursor != null && openViewer(cursor),
+        space: () => cursor != null && viewRow(cursor),
         left: () => step("left"),
         right: () => step("right"),
         escape: clearSelection,
@@ -312,7 +310,7 @@ export function FileTable() {
   // column sorts by nothing of its own: a press of its title sorts by name. A pak's own files all come from that pak,
   // so its listing has no pak column. Every column keeps the width it is dragged to while the app runs, the ones after
   // it moving along; past the table's width the columns scroll sideways. Until it is dragged, the name column takes
-  // what the others leave of the table.
+  // what the others leave of the table. A narrow table leaves out the last columns first, down to the name alone.
   const widths = signal<Record<string, number>>({});
   const table = signal({ width: 0, height: 0 });
   const tableWidth = () => table().width;
@@ -321,15 +319,19 @@ export function FileTable() {
     const flat = now !== "folder";
     const search = now === "search";
     const width = (key: string, initial: number) => widths()[`${now}.${key}`] ?? initial;
-    const rest: Column[] = [
-      ...(flat ? [{ key: "folder", title: t("browser.column.folder"), width: width("folder", search ? 130 : 200) }] : []),
-      { key: "kind", title: t("browser.column.kind"), width: width("kind", flat ? 64 : 80) },
-      { key: "size", title: t("browser.column.size"), width: width("size", flat ? 80 : 90), end: true },
-      ...(now === "pak" ? [] : [{ key: "pak", title: t("browser.column.pak"), width: width("pak", search ? 130 : 170) }]),
+    const all: (Column & { leaves: number })[] = [
+      ...(flat ? [{ key: "folder", title: t("browser.column.folder"), width: width("folder", search ? 130 : 200), leaves: 3 }] : []),
+      { key: "kind", title: t("browser.column.kind"), width: width("kind", flat ? 64 : 80), leaves: 2 },
+      { key: "size", title: t("browser.column.size"), width: width("size", flat ? 80 : 90), end: true, leaves: 1 },
+      ...(now === "pak" ? [] : [{ key: "pak", title: t("browser.column.pak"), width: width("pak", search ? 130 : 170), leaves: 0 }]),
     ];
-    const initial = search || !flat ? 200 : 240;
+    let rest = all;
+    while (rest.length && 2 * INSET + LEAST_NAME + rest.reduce((sum, column) => sum + column.width, 0) > tableWidth()) {
+      const first = Math.min(...rest.map(({ leaves }) => leaves));
+      rest = rest.filter(({ leaves }) => leaves !== first);
+    }
     const left = tableWidth() - 2 * INSET - rest.reduce((sum, column) => sum + column.width, 0);
-    const name = widths()[`${now}.name`] ?? Math.max(initial, Math.floor(left));
+    const name = widths()[`${now}.name`] ?? Math.max(MIN_COLUMN, Math.floor(left));
     return [{ key: "name", title: t("browser.column.name"), width: name }, ...rest];
   };
   const contentWidth = () => Math.max(tableWidth(), columns().reduce((sum, column) => sum + column.width, 2 * INSET));
@@ -629,8 +631,8 @@ function RowView(props: {
 export function RowMenu(props: { row: Row; flat: boolean }) {
   return (
     <>
-      <If when={isViewable(props.row)}>
-        <ShortcutItem label={t("viewer.open")} keys={t("viewer.key")} onSelect={viewSelected} />
+      <If when={!props.row.isDir}>
+        <ShortcutItem label={t("viewer.open")} keys={t("viewer.openKey")} onSelect={() => goToFile(props.row.node)} />
         <MenuSeparator />
       </If>
       <If when={props.row.isDir}>
@@ -733,5 +735,7 @@ const NAME_TEXT_OUTLINE = NAME_START + 14 + 6 + 16 + 6;
 const NAME_TEXT_FLAT = NAME_START + 16 + 6;
 /** How far each level of an outline is indented, in points. */
 const INDENT = 16;
+/** The least the name keeps while there are other columns. */
+const LEAST_NAME = 200;
 /** The narrowest a column is dragged to. */
 const MIN_COLUMN = 48;

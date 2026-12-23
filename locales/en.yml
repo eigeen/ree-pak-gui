@@ -36,6 +36,8 @@ browser:
     one: 1 item
     other: "%{count} items"
   selected: "%{count} selected"
+  holds: "%{count} files, %{size}"
+  sidebar: Sidebar
   paks: "%{count} paks"
   column:
     name: Name
@@ -164,7 +166,7 @@ paks:
   provides: "%{provides} of %{entries} in use"
 inspector:
   none: No file selected
-  files: Files
+  path: Path
   size: Size
   compressed: Packed
   compression:
@@ -181,12 +183,19 @@ inspector:
   checksum: Checksum
   types: Types
   overrides: Overridden versions
+tabs:
+  close: Close
+  closeOthers: Close Others
+quick:
+  label: Find files by name
+  empty: No matching files
 viewer:
   label: Viewer
-  nothing: Nothing to view
-  open: View
-  key: Space
-  close: Close
+  open: Open
+  openKey: Enter
+  fill: Fill the Window (Space)
+  restore: Restore (Space)
+  info: File info
   previous: Previous
   next: Next
   fit: Fit
@@ -291,6 +300,23 @@ contents:
   openObject: "Go to Object"
   foldAll: "Collapse All"
   unfoldAll: "Expand All"
+links:
+  uses: "References"
+  find: "Find All References"
+  open: "Go to Linked Place"
+  openMessage: "Go to Text"
+  others: "Used in %{count} other places"
+  definition: "Definition"
+  line: "Line %{line}"
+  message: "Text entry"
+  object: "Game object"
+  none: "No references found"
+  needsTypes: "Download type definitions to find references"
+  reading: "Reading references %{percent}%"
+  resize: "Resize the reference list"
+  close: "Close"
+  copyText: "Copy Text"
+  copyGuid: "Copy UUID"
 motion:
   title: "Animation"
   searchFiles: "Search animation files"

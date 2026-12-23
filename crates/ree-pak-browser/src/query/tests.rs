@@ -219,7 +219,7 @@ fn dd2_workbench_benchmark() {
         let collect = start.elapsed();
         let (_, warm) = timed_query(&archive, &query);
         let start = Instant::now();
-        let (_, hits) = archive.find_rows(&all.nodes, text, 1000);
+        let (_, hits) = archive.find_rows(&all.nodes, &all.chains, text, 1000);
         println!("{text}: cold {cold:.2?}, warm {warm:.2?}, {} folders {collect:.2?}, find {hits} in {:.2?}",
             folders.len(), start.elapsed());
     }
@@ -338,11 +338,12 @@ fn hidden_siblings_stay_hidden_when_opening_paths_to_deep_matches() {
     let folders = closed.matched_folders.collect(&archive, 4).unwrap();
     assert_eq!(folders, [natives, ui, sub, extra]);
     let opened = archive.query(&query.with_expanded(folders), SortKey::Name, false).unwrap();
-    assert_eq!(opened.depths, [0, 1, 2, 3, 1, 2]);
-    assert_eq!(opened.nodes, [natives, ui, sub, id("natives/UI/Sub/icon.tex.2"), extra, id("natives/UIExtra/icon.tex.2")]);
-    assert_eq!(archive.find_rows(&opened.nodes, "iCoN", 1), (vec![3], 2));
-    assert_eq!(archive.find_rows(&opened.nodes, "UI", 0), (vec![], 2));
-    assert_eq!(archive.find_rows(&opened.nodes, ".*", 10), (vec![], 0));
+    // Without its hidden files `UI` holds only `Sub`: the two are one row.
+    assert_eq!(opened.depths, [0, 1, 2, 1, 2]);
+    assert_eq!(opened.nodes, [natives, sub, id("natives/UI/Sub/icon.tex.2"), extra, id("natives/UIExtra/icon.tex.2")]);
+    assert_eq!(archive.find_rows(&opened.nodes, &opened.chains, "iCoN", 1), (vec![2], 2));
+    assert_eq!(archive.find_rows(&opened.nodes, &opened.chains, "UI", 0), (vec![], 2));
+    assert_eq!(archive.find_rows(&opened.nodes, &opened.chains, ".*", 10), (vec![], 0));
 }
 
 #[test]
@@ -404,4 +405,47 @@ fn text_uses_search_syntax_and_is_ignored_for_search_sources() {
     let result = run(&search).unwrap();
     assert_eq!(result.matched_folders.collect(&archive, 0), Some(vec![]));
     assert_eq!(display_paths(&archive, result), ["natives/UI/Menu.msg.1"]);
+}
+
+/// Folders that only lead to one another, beside one with files of its own.
+fn chained() -> (TempDir, Archive) {
+    let dir = tempfile::tempdir().unwrap();
+    let base = dir.path().join("base.pak");
+    let names = ["natives/a/b/c/one.tex.1", "natives/a/b/c/two.msg.1", "natives/d/ch00_body.mesh.1", "natives/d/body.mesh.1", "natives/d/old_body.mesh.1"];
+    write_pak(&base, &names.map(|name| (name, b"x".as_slice())));
+    let archive = Archive::open_with_list(&[base], Some(&mut names.join("\n").as_bytes())).unwrap();
+    (dir, archive)
+}
+
+#[test]
+fn folders_holding_only_one_another_are_one_row() {
+    let (_dir, archive) = chained();
+    let id = |path| archive.resolve(path).unwrap();
+    let (natives, a, c) = (id("natives"), id("natives/a"), id("natives/a/b/c"));
+    let query = Query::new(QuerySource::Folder(natives), None).with_expanded(vec![c]);
+    let result = archive.query(&query, SortKey::Name, false).unwrap();
+    assert_eq!(result.nodes, [c, id("natives/a/b/c/one.tex.1"), id("natives/a/b/c/two.msg.1"), id("natives/d")]);
+    assert_eq!(result.depths, [0, 1, 1, 0]);
+    assert_eq!(archive.chain_name(result.chains[&c], c), "a / b / c");
+    assert_eq!(archive.find_rows(&result.nodes, &result.chains, "a / b", 10), (vec![0], 1));
+    // Going up from inside the chain lands where its row is.
+    assert_eq!(archive.folder_above(c), Some(natives));
+    assert_eq!(archive.listed_as(a), c);
+
+    // What a filter leaves decides: only `d` is left in `natives`.
+    let left = archive.query(&filtered(QuerySource::Folder(archive.root()), "body"), SortKey::Name, false).unwrap();
+    assert_eq!(left.nodes, [id("natives/d")]);
+}
+
+#[test]
+fn files_are_found_by_parts_of_their_names_best_first() {
+    let (_dir, archive) = chained();
+    let find = |text| archive.find_files(text, 10).iter().map(|&id| archive.path(id)).collect::<Vec<_>>();
+    assert_eq!(find("BODY"), ["natives/d/body.mesh.1", "natives/d/old_body.mesh.1", "natives/d/ch00_body.mesh.1"]
+        .map(str::to_owned));
+    assert_eq!(find("mesh ch00"), ["natives/d/ch00_body.mesh.1"]);
+    assert_eq!(find("c0by"), ["natives/d/ch00_body.mesh.1"]);
+    assert_eq!(find("b/c two"), ["natives/a/b/c/two.msg.1"]);
+    assert_eq!(archive.find_files("body", 1).len(), 1);
+    assert!(find(" ").is_empty());
 }

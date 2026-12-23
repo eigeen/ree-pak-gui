@@ -2,50 +2,67 @@
 import { effect, keymap, signal, Text, token, untracked, View, type InputRef, type JSX, type ListRef, type Signal } from "nsh";
 import { Button as BaseButton, Input, type EditorSearchResult } from "nsh/base";
 import { t } from "nsh/i18n";
-import { TextureImage, type Archive, type Contents, type FileReference, type Texture } from "ree-native";
+import { TextureImage, type Archive, type FileReference, type Texture } from "ree-native";
 
 import { ChevronDown, ChevronUp, File, Icon } from "@/lib/ui/icons";
-import { reveal } from "../store";
+import { goToFile, openBehind } from "../store";
+import { keepActive } from "../tabs";
 import { formatCount } from "./format";
+import type { FileViewState } from "./viewerParts";
 import { cachedThumbnail, requestThumbnail } from "./thumbnails";
 
 export const ROW_HEIGHT = 28;
 /** The editor counts no more matches than these. */
 const MOST_COUNTED = 10_000;
 
-/** What each file was last searched for: it is shown again when its list moves to the viewer or back. */
-const searches = new WeakMap<Contents, string>();
-
-/** What a list is searched for, empty for each new file. Every search shows its list from the top. */
-export function createSearch(contents: () => Contents) {
+/** What a list is searched for and where it is scrolled to, as they were when its file was left. A new search shows its
+ * list from the top. */
+export function createSearch(view: () => FileViewState) {
   const query = signal("");
   let list: ListRef | null = null;
+  let from: FileViewState | null = null;
+  const show = (offset: number) => queueMicrotask(() => list?.scrollToOffset({ offset, animated: false }));
   effect(() => {
-    query.set(searches.get(contents()) ?? "");
+    const now = view();
+    query.set(now.memory.query);
+    from = now;
+    if (now.memory.offsets[now.mode]) show(now.memory.offsets[now.mode]!);
   });
   effect(() => {
-    searches.set(untracked(contents), query());
-    queueMicrotask(() => list?.scrollToOffset({ offset: 0, animated: false }));
+    const words = query();
+    if (!from || from.memory.query === words) return;
+    from.memory.query = words;
+    from.memory.offsets = {};
+    keepActive();
+    show(0);
   });
-  return { query, list: (ref: ListRef | null) => { list = ref; } };
+  return {
+    query,
+    list: (ref: ListRef | null) => { list = ref; },
+    onScroll: (event: { offset: { y: number } }) => { if (from) from.memory.offsets[from.mode] = event.offset.y; },
+  };
 }
 
 /** How many of `total` rows a search leaves. */
 export const countOf = (shown: number, total: number) => (shown === total ? formatCount(total) : `${formatCount(shown)} / ${formatCount(total)}`);
 
-/** The field over a list, and how many rows it leaves. */
+const FIELD = "h-7 min-w-12 flex-1 rounded-lg bg-field px-2 text-[13px] text-foreground";
+
+/** The field over a list, and how many rows it leaves, in the viewer's tools. */
 export function Bar(props: { query: Signal<string>; count: string; children?: JSX.Element }) {
+  let input: InputRef | null = null;
+  effect(() => keymap.bind({ "mod+f": () => input?.focus() }));
   return (
-    <View class="h-9 flex-row items-center gap-2 px-4 pb-2">
-      <Input class="h-7 flex-1 rounded-lg bg-field px-2 text-[13px] text-foreground" accessibilityLabel={t("contents.search")}
+    <>
+      <Input ref={(ref) => { input = ref; }} class={FIELD} accessibilityLabel={t("contents.search")}
         placeholder={t("contents.search")} value={props.query()} onChange={({ value }) => props.query.set(value)} />
       <Text class="text-xs text-subtle">{props.count}</Text>
       {props.children}
-    </View>
+    </>
   );
 }
 
-/** The field that finds text among other text, with which match it is on. Enter goes to the next one, with Shift to the one before. */
+/** The field that finds text among other text, with which match it is on, in the viewer's tools. Enter goes to the next one, with Shift to the one before. */
 export function FindField(props: { query: Signal<string>; result: EditorSearchResult | null; onStep: (back: boolean) => void }) {
   let input: InputRef | null = null;
   effect(() => keymap.bind({ "mod+f": () => input?.focus(), f3: () => props.onStep(false), "shift+f3": () => props.onStep(true) }));
@@ -62,8 +79,8 @@ export function FindField(props: { query: Signal<string>; result: EditorSearchRe
     </BaseButton>
   );
   return (
-    <View class="h-9 flex-row items-center gap-1 px-4 pb-2">
-      <Input ref={(ref) => { input = ref; }} class="h-7 flex-1 rounded-lg bg-field px-2 text-[13px] text-foreground" accessibilityLabel={t("contents.search")}
+    <View class="min-w-12 flex-1 flex-row items-center gap-1">
+      <Input ref={(ref) => { input = ref; }} class={FIELD} accessibilityLabel={t("contents.search")}
         placeholder={t("contents.search")} value={props.query()} onChange={({ value }) => props.query.set(value)} onSubmit={() => props.onStep(false)} />
       <If when={props.result}>
         <Text class="px-1 text-xs text-subtle">{count()}</Text>
@@ -99,14 +116,19 @@ export function FileRow(props: { archive: Archive; label?: string; file: FileRef
       if (props.file.node === node) picture.set(made);
     });
   });
+  const missing = () => props.file.node == null;
   return (
-    <BaseButton
+    <View
+      role="button"
+      accessibilityState={{ disabled: missing() }}
       accessibilityLabel={props.file.path}
-      tooltip={props.file.node == null ? `${props.file.path}\n${t("contents.missing")}` : props.file.path}
-      disabled={props.file.node == null}
-      class={`mx-2 flex-row items-center gap-2 rounded-lg pe-2 hover:bg-hover active:bg-pressed disabled:opacity-50 ${props.label ? "ps-5" : "ps-2"}`}
+      tooltip={missing() ? `${props.file.path}\n${t("contents.missing")}` : props.file.path}
+      class={`mx-2 flex-row items-center gap-2 rounded-lg pe-2 ${missing() ? "opacity-50" : "hover:bg-hover active:bg-pressed"} ${props.label ? "ps-5" : "ps-2"}`}
       style={{ height: ROW_HEIGHT }}
-      onPress={() => reveal(props.file.node!)}
+      onPress={({ modifiers }) => {
+        if (!missing()) (modifiers.control || modifiers.platform ? openBehind : goToFile)(props.file.node!);
+      }}
+      onMouseUp={({ button }) => { if (button === "middle" && !missing()) openBehind(props.file.node!); }}
     >
       <View class="h-5 w-5 items-center justify-center">
         <If when={picture()} else={<Icon icon={File} size={14} weight={1.5} tint={token("muted-foreground") as string} />}>
@@ -115,6 +137,6 @@ export function FileRow(props: { archive: Archive; label?: string; file: FileRef
       </View>
       <Text class="flex-1 text-[13px] text-foreground line-clamp-1">{name()}</Text>
       <If when={props.label}><Text class="max-w-40 text-xs text-subtle line-clamp-1">{props.label}</Text></If>
-    </BaseButton>
+    </View>
   );
 }
