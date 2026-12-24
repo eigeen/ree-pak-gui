@@ -2,37 +2,41 @@
 
 ## v0.7.0
 
-Rewritten from the ground up as a native Windows app, with a new interface.
+Rebuilt as a native Windows application on [Native Shell (NSH)](https://github.com/longbridge/nsh), with an all-new interface.
 
-### Browsing
+### Browsing and Search
 
-- Open a game folder or pak files; the game is recognized and its file name list is applied, from our index or Content Editor's.
-- A list whose folders open in place, or thumbnails, with files open in tabs beside it.
-- A game's main folders as categories, bookmarks, and folder sizes and item counts.
-- Filter a folder, search the whole archive by name or path, or search the contents of all files.
+- Opens game folders and pak files, with automatic game detection and file name list matching.
+- List and thumbnail views, with tabs, bookmarks and resource categories.
+- Filtering and search by name or path, and full-text search across file contents.
 
 ### Previews
 
-- Textures, with single channels, and models with their materials, animations and wireframe. Models of Monster Hunter Wilds are supported.
-- Sound banks, with playback of each sound.
-- Scenes, prefabs and user data as text with the names of types, fields and enum values. Links lead to the file, object or text they name, and back to where they are used.
-- Lists of objects as tables, which can be joined with others.
-- Text messages, materials and animation lists.
+- Textures: zoom and single-channel view.
+- Models: materials, animations and wireframe, with new support for Monster Hunter Wilds models.
+- Audio: sound bank browsing and playback.
+- Scenes, prefabs and user data: type, field and enum names, with navigation to references and reverse lookup.
+- Data tables: object lists in table form, with joins across tables.
+- Other formats: text messages, material parameters and animation lists.
 
 ### Export and Repacking
 
-- Export with full or relative paths, and choose per file what to do about existing ones.
-- Textures as DDS or PNG, models and animations as glTF or FBX, and scenes, prefabs and user data as JSON.
-- Matching streaming files can be exported along with the files selected.
-- Pack folders and paks into a new pak.
+- Textures to DDS and PNG.
+- Models and animations to glTF and FBX.
+- Scenes, prefabs and user data to JSON.
+- Full or relative export paths, file conflict handling, and export of associated streaming files.
+- Repacking of folders and paks into a new pak.
 
-### App
+### Application
 
-- Installs for the current user, or runs portable from its folder, and updates itself.
-- Versions 0.4 and 0.6 update to this one through 0.6.1. From 0.5, download it by hand.
-- Choose the fonts and text sizes of the interface, tables and code, and zoom the whole app.
-- Settings of earlier versions are not carried over.
-- Linux and macOS are not supported by this version; 0.6 remains available there.
+- Available as an installer and a portable package, with in-app updates.
+- Customizable fonts, text sizes and interface scaling.
+
+### Upgrade Notes
+
+- Versions 0.4 and 0.6 upgrade automatically through 0.6.1. Version 0.5 requires a manual download.
+- Settings from earlier versions are not migrated.
+- This version supports Windows only. Version 0.6 remains available for Linux and macOS.
 
 ## v0.5.0
 
