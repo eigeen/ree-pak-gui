@@ -40,6 +40,16 @@ const widthOf = (text: string) => {
   return width;
 };
 
+/** The row of the cell selected, from edge to edge, and its column, fainter but for the title. */
+const ROW_LIT = "bg-primary/15";
+const COLUMN_LIT = { cellClass: "bg-primary/5", headerClass: "bg-primary/20 text-foreground" };
+const TABLE_CLASSES = {
+  cellSelected: "border border-primary bg-primary/15 px-[7px]",
+  selectionFill: "bg-primary/10",
+  selectionOutline: "border border-primary",
+  rowHeaderHighlighted: "text-foreground",
+};
+
 const KIND_CLASS: Record<TableCells["kinds"][number][number], string | null> = {
   plain: null,
   enum: "text-code-enum",
@@ -209,6 +219,15 @@ function Rows(props: { own: OpenTable; table: ObjectTable; isList?: boolean }) {
     if (now.row != null) return { rows: [now.row, now.row], columns: now.column == null ? [0, last] : [now.column, now.column] };
     return now.column == null ? null : { rows: [0, table.length - 1], columns: [now.column, now.column] };
   };
+  const cross = computed(() => {
+    const now = selected();
+    return now?.row != null && now.column != null ? { row: now.row, column: now.column } : null;
+  });
+  const crossedColumns = computed(() => definitions().map((one, at) => (at === cross()?.column ? { ...one, ...COLUMN_LIT } : one)));
+  const crossedRows = computed(() => {
+    const at = (cross()?.row ?? -1) - from();
+    return at < 0 || at >= page().rows.length ? [] : [...Array<string>(at).fill(""), ROW_LIT];
+  });
   const copy = () => {
     const now = untracked(range);
     if (!now) return;
@@ -277,7 +296,9 @@ function Rows(props: { own: OpenTable; table: ObjectTable; isList?: boolean }) {
           class="flex-1"
           style={{ borderWidth: 0, borderRadius: 0 }}
           accessibilityLabel={props.own.sources()[0]?.typeName}
-          columns={definitions()}
+          columns={crossedColumns()}
+          rowClasses={crossedRows()}
+          classes={TABLE_CLASSES}
           groups={groups()}
           data={page().rows}
           dataStart={from()}

@@ -127,6 +127,7 @@ export function TextSearchPane(props: { archive: Archive }) {
         <View class="h-8 flex-1 flex-row items-center rounded-lg border border-transparent bg-field ps-2.5 focus-within:border-primary focus-within:bg-background">
           <Icon icon={Search} size={14} tint={colors.mutedForeground} />
           <Input
+            autoCorrect={false}
             ref={(ref) => { input = ref; }}
             class={`h-8 flex-1 px-2 ${fieldTextClass()}`}
             style={fieldText()}

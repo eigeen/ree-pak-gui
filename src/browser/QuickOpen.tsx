@@ -94,6 +94,7 @@ function Finder(props: { archive: Archive }) {
         <View class="h-11 flex-row items-center gap-2 px-4">
           <Icon icon={Search} size={14} tint={token("muted-foreground") as string} />
           <Input
+            autoCorrect={false}
             ref={(ref) => { input = ref; }}
             class={`h-11 flex-1 ${fieldTextClass()}`}
             style={fieldText()}

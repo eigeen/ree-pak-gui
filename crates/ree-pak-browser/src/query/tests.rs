@@ -209,7 +209,7 @@ fn dd2_workbench_benchmark() {
 
     let all = archive.query(&search(".", true, false, None), SortKey::Name, false).unwrap();
     println!("find rows {}", all.nodes.len());
-    for text in ["tex", "ch0"] {
+    for text in ["tex", "ch0", "natives/stm/appdata"] {
         let query = filtered(QuerySource::Folder(archive.root()), text);
         let start = Instant::now();
         let result = archive.query(&query, SortKey::Name, false).unwrap();
@@ -405,6 +405,22 @@ fn text_uses_search_syntax_and_is_ignored_for_search_sources() {
     let result = run(&search).unwrap();
     assert_eq!(result.matched_folders.collect(&archive, 0), Some(vec![]));
     assert_eq!(display_paths(&archive, result), ["natives/UI/Menu.msg.1"]);
+}
+
+#[test]
+fn text_with_a_separator_filters_by_the_whole_path() {
+    let (_dir, archive) = fixture();
+    let (ui, sub) = (archive.resolve("natives/UI").unwrap(), archive.resolve("natives/UI/Sub").unwrap());
+    let shown = |source, text: &str| {
+        let query = filtered(source, text).with_expanded(vec![ui, sub]);
+        display_paths(&archive, archive.query(&query, SortKey::Name, false).unwrap())
+    };
+    let file = ["natives/UI/Sub", "natives/UI/Sub/icon.tex.2"];
+    let natives = archive.resolve("natives").unwrap();
+    assert_eq!(shown(QuerySource::Folder(natives), "natives/ui/sub/icon.tex.2"), file);
+    assert_eq!(shown(QuerySource::Folder(natives), r" natives\UI\Sub "), file);
+    assert_eq!(shown(QuerySource::Folder(ui), "UI/Sub"), file);
+    assert_eq!(shown(QuerySource::Pak(0), "UI/Sub"), file[1..]);
 }
 
 /// Folders that only lead to one another, beside one with files of its own.

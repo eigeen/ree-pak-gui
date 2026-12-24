@@ -55,7 +55,7 @@ export function Bar(props: { query: Signal<string>; count: string; children?: JS
   effect(() => keymap.bind({ "mod+f": () => input?.focus() }));
   return (
     <>
-      <Input ref={(ref) => { input = ref; }} class={FIELD} accessibilityLabel={t("contents.search")}
+      <Input autoCorrect={false} ref={(ref) => { input = ref; }} class={FIELD} accessibilityLabel={t("contents.search")}
         placeholder={t("contents.search")} value={props.query()} onChange={({ value }) => props.query.set(value)} />
       <Text class="text-xs text-subtle">{props.count}</Text>
       {props.children}
@@ -81,7 +81,7 @@ export function FindField(props: { query: Signal<string>; result: EditorSearchRe
   );
   return (
     <View class="min-w-12 flex-1 flex-row items-center gap-1">
-      <Input ref={(ref) => { input = ref; }} class={FIELD} accessibilityLabel={t("contents.search")}
+      <Input autoCorrect={false} ref={(ref) => { input = ref; }} class={FIELD} accessibilityLabel={t("contents.search")}
         placeholder={t("contents.search")} value={props.query()} onChange={({ value }) => props.query.set(value)} onSubmit={() => props.onStep(false)} />
       <If when={props.result}>
         <Text class="px-1 text-xs text-subtle">{count()}</Text>

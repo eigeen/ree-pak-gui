@@ -160,7 +160,8 @@ impl Archive {
 
     pub fn query(&self, query: &Query, sort: SortKey, descending: bool) -> Result<QueryResult, regex::Error> {
         let tree = self.tree();
-        let matches = self.text_cache.matches(tree, &query.filter, &query.source)?;
+        let index = || self.path_index.get_or_init(|| PathIndex::build(tree));
+        let matches = self.text_cache.matches(tree, index, &query.filter, &query.source)?;
         let mut nodes = Vec::new();
         let mut depths = Vec::new();
         let mut chains = FolderChains::default();
@@ -210,8 +211,7 @@ impl Archive {
                     Some(dir) if dir != self.root() => Some(format!("{}/", tree.path(dir))),
                     _ => None,
                 };
-                let index = self.path_index.get_or_init(|| PathIndex::build(tree));
-                for (id, path) in index.paths() {
+                for (id, path) in index().paths() {
                     if prefix.as_ref().is_none_or(|prefix| path.starts_with(prefix)) && expression.is_match(path) {
                         visit(id);
                     }

@@ -561,10 +561,19 @@ export function goToPath(path: string): boolean {
   return true;
 }
 
+/** Whether `text` is the whole path of a file the place on screen does not have. */
+function isElsewhere(text: string) {
+  const all = archive();
+  const node = /[\\/]/.test(text) ? all?.resolve(text.trim()) : null;
+  if (!all || node == null || all.row(node)?.isDir) return false;
+  const folder = currentFolder();
+  return folder == null || (folder !== all.root && !all.path(node).startsWith(`${all.path(folder)}/`));
+}
+
 /** What the search field typed: a filter of the folder on screen, or in the `search` mode (or refining a search on
- * screen) a search of the whole archive. */
+ * screen, or for the path of a file elsewhere) a search of the whole archive. */
 export function search(text: string) {
-  if (searchMode() === "filter" && !("search" in place())) setTextFilter(text);
+  if (searchMode() === "filter" && !("search" in place()) && !isElsewhere(text)) setTextFilter(text);
   else searchArchive(text);
 }
 

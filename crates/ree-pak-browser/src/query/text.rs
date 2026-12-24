@@ -3,13 +3,25 @@ use std::sync::{Arc, Mutex};
 
 use regex::{Regex, RegexBuilder};
 
-use super::{QueryFilter, QuerySource};
-use crate::tree::Tree;
+use super::{PathIndex, QueryFilter, QuerySource, TextMatch};
+use crate::tree::{Node, Tree};
 use crate::{Archive, NodeId, file_kind};
 
 pub(super) fn compile(text: &str, regex: bool, case_sensitive: bool) -> Result<Regex, regex::Error> {
-    let pattern = if regex { Cow::Borrowed(text) } else { Cow::Owned(regex::escape(text)) };
+    let pattern = if regex {
+        Cow::Borrowed(text)
+    } else if text.contains(['/', '\\']) {
+        // A path as another program copies it.
+        Cow::Owned(regex::escape(&text.trim().replace('\\', "/")))
+    } else {
+        Cow::Owned(regex::escape(text))
+    };
     RegexBuilder::new(&pattern).case_insensitive(!case_sensitive).build()
+}
+
+/// Names hold no separator: text with one is of whole paths.
+fn of_paths(spec: &TextMatch) -> bool {
+    spec.text.contains('/') || (!spec.regex && spec.text.contains('\\'))
 }
 
 impl QueryFilter {
@@ -44,9 +56,10 @@ pub struct MatchedFolders {
 }
 
 impl TextCache {
-    pub(super) fn matches(
+    pub(super) fn matches<'a>(
         &self,
         tree: &Tree,
+        index: impl FnOnce() -> &'a PathIndex,
         filter: &QueryFilter,
         source: &QuerySource,
     ) -> Result<MatchedFolders, regex::Error> {
@@ -54,7 +67,16 @@ impl TextCache {
         let mut cache = self.0.lock().expect("text cache poisoned");
         if cache.as_ref().is_none_or(|entry| entry.filter.text != filter.text) {
             let expression = compile(&spec.text, spec.regex, spec.case_sensitive)?;
-            let names = tree.nodes.iter().map(|node| expression.is_match(&node.name)).collect();
+            let names = if of_paths(spec) {
+                let folder = |(id, node): (usize, &Node)| node.slot().is_none() && expression.is_match(&tree.path(id as NodeId));
+                let mut names: Vec<bool> = tree.nodes.iter().enumerate().map(folder).collect();
+                for (id, path) in index().paths() {
+                    names[id as usize] = expression.is_match(path);
+                }
+                names
+            } else {
+                tree.nodes.iter().map(|node| expression.is_match(&node.name)).collect()
+            };
             *cache = Some(Entry { filter: filter.clone(), names, pak_files: None, outline: None });
         }
         let entry = cache.as_mut().unwrap();

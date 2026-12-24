@@ -134,7 +134,7 @@ function matching<T extends { name: string }>(rows: T[], query: string): T[] {
 
 function SearchField(props: { label: string; query: Signal<string> }) {
   return (
-    <Input class="h-7 flex-1 rounded-lg bg-field px-2 text-[13px] text-foreground" accessibilityLabel={props.label} placeholder={props.label}
+    <Input autoCorrect={false} class="h-7 flex-1 rounded-lg bg-field px-2 text-[13px] text-foreground" accessibilityLabel={props.label} placeholder={props.label}
       value={props.query()} onChange={({ value }) => props.query.set(value)} />
   );
 }

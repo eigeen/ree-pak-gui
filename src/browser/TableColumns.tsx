@@ -71,7 +71,7 @@ function ColumnList(props: { own: OpenTable; onJoin: (column: TableColumn) => vo
   return (
     <View class="flex-1 gap-1">
       <View class="flex-row items-center gap-1">
-        <Input class={`${FIELD} flex-1`} accessibilityLabel={t("table.searchColumns")} placeholder={t("table.searchColumns")} value={query()} onChange={({ value }) => query.set(value)} />
+        <Input autoCorrect={false} class={`${FIELD} flex-1`} accessibilityLabel={t("table.searchColumns")} placeholder={t("table.searchColumns")} value={query()} onChange={({ value }) => query.set(value)} />
         <BaseButton disabled={!hidden().length} class="h-7 justify-center rounded-lg px-2 hover:bg-hover active:bg-pressed disabled:opacity-35"
           onPress={() => props.own.shown.set(new Set(allColumns(props.own).map(({ id }) => columnKey(id))))}>
           <Text class="text-[13px] text-foreground">{t("table.showAll")}</Text>
@@ -137,7 +137,7 @@ function Targets(props: { own: OpenTable; column: TableColumn; onBack: () => voi
         <ToolbarButton size="sm" icon={ArrowLeft} label={t("table.back")} onPress={props.onBack} />
         <Text class="flex-1 text-[13px] font-medium text-foreground line-clamp-1">{t("table.joinTitle", { column: props.column.path })}</Text>
       </View>
-      <Input ref={(ref) => { input = ref; }} class={FIELD} accessibilityLabel={t("table.searchTables")} placeholder={t("table.searchTables")} value={query()} onChange={({ value }) => query.set(value)} />
+      <Input autoCorrect={false} ref={(ref) => { input = ref; }} class={FIELD} accessibilityLabel={t("table.searchTables")} placeholder={t("table.searchTables")} value={query()} onChange={({ value }) => query.set(value)} />
       <If when={message()} else={
         <List class="flex-1" each={rows()} estimatedItemSize={ROW_HEIGHT} keyExtractor={(target) => `${target.typeName} ${target.key}`}>
           {(target) => (

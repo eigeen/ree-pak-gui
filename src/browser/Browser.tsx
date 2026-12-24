@@ -1,6 +1,6 @@
 // The browser of an open archive. The top bar says where the listing is and searches; the sidebar on the frame holds
 // the places; on the paper are the listing with its filters and how much there is, and the viewer beside it.
-import { appInfo, effect, keymap, signal, Text, token, untracked, View } from "nsh";
+import { appInfo, effect, keymap, signal, Text, token, untracked, View, type InputRef } from "nsh";
 import { t } from "nsh/i18n";
 
 import { Button } from "@/components/ui/button";
@@ -163,6 +163,9 @@ const TRAIL_MAX = 5;
 /** Filters the folder on screen, or searches the whole archive, as the user types; Return on a path the archive has goes
  * there instead. */
 function SearchField() {
+  let input: InputRef | null = null;
+  // A file on screen with a field of its own binds this after, and takes it.
+  effect(() => keymap.bind({ "mod+f": () => input?.focus() }));
   const draft = signal("");
   // The field shows the search on screen, and empties when the listing is no longer one.
   effect(() => {
@@ -175,6 +178,8 @@ function SearchField() {
     <View class="h-8 flex-1 flex-row items-center rounded-lg border border-transparent bg-field ps-2.5 pe-1 focus-within:border-primary focus-within:bg-background">
       <Icon icon={Search} size={14} tint={colors.mutedForeground} />
       <Input
+        autoCorrect={false}
+        ref={(ref) => { input = ref; }}
         class={`h-8 flex-1 px-2 ${fieldTextClass()}`}
         style={fieldText()}
         accessibilityLabel={t("search.label")}

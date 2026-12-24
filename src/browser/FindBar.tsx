@@ -94,6 +94,7 @@ export function FindBar(props: {
     >
       <Icon icon={Search} size={14} tint={token("muted-foreground") as string} />
       <Input
+        autoCorrect={false}
         ref={(ref) => {
           input = ref;
         }}

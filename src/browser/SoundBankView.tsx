@@ -175,7 +175,7 @@ function Bank(props: { bank: SoundBank }) {
           ? t("sound.selected", { count: formatCount(selected().size) })
           : t("sound.count", { count: formatCount(props.bank.count) })}</Text>
         <View class="flex-1 items-end">
-          <Input class="h-6 w-full max-w-40 rounded bg-field px-2 text-xs text-foreground" accessibilityLabel={t("sound.search")}
+          <Input autoCorrect={false} class="h-6 w-full max-w-40 rounded bg-field px-2 text-xs text-foreground" accessibilityLabel={t("sound.search")}
           placeholder={t("sound.search")} value={query()} onChange={({ value }) => query.set(value)} />
         </View>
         <Menu>
