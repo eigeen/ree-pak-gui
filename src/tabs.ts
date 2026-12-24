@@ -1,4 +1,4 @@
-// The files open in the viewer, a tab each. One tab at most is temporary: it shows what is looked over in the listing,
+// The files open in the viewer, a tab each, and tables of all objects of a type. One tab at most is temporary: it shows what is looked over in the listing,
 // each file in place of the last, until something is done with it. A tab is known by its file's path, and how its file was
 // left (its view, its scroll, its folds, its search) is remembered by it, also after the tab closes.
 import { batch, signal } from "nsh";
@@ -22,9 +22,26 @@ export interface Memory {
   offsets: Partial<Record<FileMode, number>>;
   /** Of a text `length` long, the first line in view and what is folded. */
   text: { length: number; line: number; folds: EditorFoldRange[] | null } | null;
+  /** The list in it that shows as a table in place of the text. */
+  list: LinkTarget | null;
   /** The place in it to show next, once it is on screen. */
   landing: LinkTarget | null;
 }
+
+/** What the path of a table's tab starts with, before the type of its objects. */
+const TABLE = "table:";
+export const tablePath = (type: string) => TABLE + type;
+/** The type whose objects a tab lists, `null` for a file's. */
+export const tableType = (path: string) => (path.startsWith(TABLE) ? path.slice(TABLE.length) : null);
+/** A type's name without its namespace, but with the types it is in. */
+export const typeName = (type: string) => type.replace(/^(?:[a-z_]\w*\.)+(?=\w)/, "");
+/** What a tab goes by: its file's name, or its type's. */
+export const tabName = (path: string) => {
+  const type = tableType(path);
+  return type == null ? path.split("/").at(-1)! : typeName(type);
+};
+/** The node of a tab's file; a table has none, `-1`, and is there in any archive. */
+export const tabNode = (archive: Archive, path: string) => (tableType(path) != null ? -1 : archive.resolve(path));
 
 const tabs = signal<readonly Tab[]>([]);
 const active = signal<string | null>(null);
@@ -47,7 +64,7 @@ export const isFull = () => full();
 export const setFull = (next: boolean) => full.set(next && active() != null);
 
 export function memoryOf(path: string): Memory {
-  const memory = memories.get(path) ?? { mode: "content", query: "", offsets: {}, text: null, landing: null };
+  const memory = memories.get(path) ?? { mode: "content", query: "", offsets: {}, text: null, list: null, landing: null };
   // Put last again: the first is what has not been looked at the longest.
   memories.delete(path);
   memories.set(path, memory);
@@ -113,7 +130,7 @@ export function closeOtherTabs(path: string) {
 export function reopenTab(archive: Archive) {
   for (let last = closed.pop(); last; last = closed.pop()) {
     const { path, at } = last;
-    const node = archive.resolve(path);
+    const node = tabNode(archive, path);
     if (node == null || tabs().some((tab) => tab.path === path)) continue;
     batch(() => {
       tabs.update((all) => all.toSpliced(at, 0, { node, path, kept: true }));
@@ -147,12 +164,13 @@ export function clearTabs() {
 export function carryTabs(from: Archive, to: Archive) {
   let shown = active();
   const carried = tabs().flatMap((tab): Tab[] => {
+    if (tableType(tab.path) != null) return [tab];
     const details = from.details(tab.node);
     const node = details && "hash" in details ? to.nodeOfHash(details.hash) : null;
     if (node == null) return [];
     const path = to.path(node);
     const memory = memories.get(tab.path);
-    if (memory) memories.set(path, memory);
+    if (memory) memories.set(path, { ...memory, list: memory.list && { ...memory.list, node, path } });
     if (shown === tab.path) shown = path;
     return [{ ...tab, node, path }];
   });

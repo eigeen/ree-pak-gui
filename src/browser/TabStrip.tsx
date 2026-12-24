@@ -7,7 +7,7 @@ import { t } from "nsh/i18n";
 import { MenuSeparator, menuPopup } from "@/components/ui/menu";
 import { Icon, X } from "@/lib/ui/icons";
 import { goToTab, reveal } from "../store";
-import { activeTab, allTabs, closeOtherTabs, closeTab, keepTab } from "../tabs";
+import { activeTab, allTabs, closeOtherTabs, closeTab, keepTab, tabName, tableType } from "../tabs";
 import { ShortcutItem, shortcutLabel } from "./ExportItems";
 import { hint } from "../ui/hint";
 
@@ -21,7 +21,7 @@ export function TabStrip() {
 
 function FileTab(props: { path: string }) {
   let host: ViewRef | null = null;
-  const name = () => props.path.split("/").at(-1)!;
+  const name = () => tabName(props.path);
   const kept = () => allTabs().find((tab) => tab.path === props.path)?.kept ?? true;
   const active = () => activeTab()?.path === props.path;
   effect(() => {
@@ -38,7 +38,7 @@ function FileTab(props: { path: string }) {
       onMouseUp={({ button }) => { if (button === "middle") closeTab(props.path); }}
     >
       {/* On the name alone: around the close button it would show beside that button's own. */}
-      <View tooltip={hint(props.path)} class="h-full min-w-0 shrink justify-center ps-2.5">
+      <View tooltip={hint(tableType(props.path) ?? props.path)} class="h-full min-w-0 shrink justify-center ps-2.5">
         <Text class={`text-[13px] line-clamp-1 ${active() ? "text-foreground" : "text-muted-foreground"} ${kept() ? "" : "italic"}`}>{name()}</Text>
       </View>
       <BaseButton
@@ -62,12 +62,14 @@ function FileTab(props: { path: string }) {
     >
       <ShortcutItem label={t("tabs.close")} keys={shortcutLabel("W")} onSelect={() => closeTab(props.path)} />
       <ShortcutItem label={t("tabs.closeOthers")} disabled={allTabs().length < 2} onSelect={() => closeOtherTabs(props.path)} />
-      <MenuSeparator />
-      <ShortcutItem label={t("browser.showInFolder")} onSelect={() => {
-        const node = allTabs().find((tab) => tab.path === props.path)?.node;
-        if (node != null) reveal(node);
-      }} />
-      <ShortcutItem label={t("browser.copyPath")} onSelect={() => void Clipboard.writeText(props.path)} />
+      <If when={tableType(props.path) == null}>
+        <MenuSeparator />
+        <ShortcutItem label={t("browser.showInFolder")} onSelect={() => {
+          const node = allTabs().find((tab) => tab.path === props.path)?.node;
+          if (node != null) reveal(node);
+        }} />
+        <ShortcutItem label={t("browser.copyPath")} onSelect={() => void Clipboard.writeText(props.path)} />
+      </If>
     </ContextMenu>
   );
 }

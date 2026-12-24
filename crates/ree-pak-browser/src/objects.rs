@@ -6,7 +6,7 @@ use std::{
     fmt::{Display, Write},
 };
 
-use crate::links;
+use crate::{links, table::listed};
 use ree_formats::is_path;
 use ree_rsz::{Array, Fields, Guid, Node, Object, Objects, State, Value};
 
@@ -61,6 +61,8 @@ pub enum MarkKind {
     File,
     /// Names an object of the file that is written on another line.
     Object,
+    /// How many objects are in a list that makes a table.
+    List,
 }
 
 /// Text on a line that means more than its syntax tells, in UTF-16 units.
@@ -93,6 +95,8 @@ pub struct Details {
     pub value: Option<String>,
     /// The full name of the object's type, or of the enum the number is of.
     pub type_name: Option<String>,
+    /// The full name of the type of the object on it, of the first in the list there, or else of the one it is in.
+    pub object_type: Option<String>,
     /// The number, when the line has its name.
     pub number: Option<String>,
     /// The file it names.
@@ -101,8 +105,20 @@ pub struct Details {
     pub color: Option<[u8; 4]>,
     /// The line with the object, which this one only names.
     pub written_at: Option<u32>,
-    /// What in the line leads to the file or the object.
+    /// The number of the list that makes a table: the one on the line, or else the innermost it is in.
+    pub list: Option<u32>,
+    /// What in the line leads to the file, the object or the table.
     pub link: Option<Mark>,
+}
+
+/// One of what a value is in, from the outermost on, or the value itself.
+#[derive(Debug, PartialEq)]
+pub struct Step {
+    /// The field it is in, or `[n]` in a list.
+    pub name: String,
+    pub place: links::Place,
+    /// Whether it is a list that makes a table.
+    pub is_list: bool,
 }
 
 /// How many objects were written with another layout than their type now has, and how many could not be read.
@@ -121,6 +137,57 @@ impl Text {
             objects.roots().for_each(|object| writer.object(Place::Object(object.index()), "", None, object, false));
         }
         writer.to
+    }
+
+    /// The marks of a line.
+    fn marks_on(&self, line: u32) -> impl Iterator<Item = &Mark> {
+        let first = self.marks.partition_point(|mark| mark.line < line);
+        self.marks[first..].iter().take_while(move |mark| mark.line == line)
+    }
+
+    /// The lines that start what `line` is in, from the innermost on.
+    fn around(&self, line: u32) -> impl Iterator<Item = u32> + Clone {
+        // Inner folds come before those around them.
+        self.folds.iter().filter(move |fold| fold.start < line && line <= fold.end).map(|fold| fold.start)
+    }
+
+    /// The number of the list on `line` that makes a table.
+    fn list(&self, line: u32) -> Option<u32> {
+        match self.lines[line as usize].1 {
+            Place::Value(index) if self.marks_on(line).any(|mark| mark.kind == MarkKind::List) => Some(index),
+            _ => None,
+        }
+    }
+
+    /// What leads to the value `index`; nothing when it is not written.
+    pub fn trail(&self, objects: &Objects, index: u32) -> Vec<Step> {
+        let Some(own) = self.line_of(links::Place::Value(index)) else { return Vec::new() };
+        let mut lines: Vec<_> = std::iter::once(own).chain(self.around(own)).collect();
+        lines.reverse();
+        let mut list = None;
+        let step = |line: u32| {
+            let place = self.lines[line as usize].1;
+            let within = std::mem::take(&mut list);
+            let (place, element) = match place {
+                Place::Node(index) => (links::Place::Node(index), None),
+                Place::Object(index) => (links::Place::Object(index), None),
+                Place::Value(index) => {
+                    if let Value::Array(array) = objects.value(index) {
+                        list = Some(array.indices().start);
+                    }
+                    (links::Place::Value(index), within.map(|first| index - first))
+                }
+                Place::End | Place::Prefab(_) => return None,
+            };
+            let name = match (element, self.marks_on(line).find(|mark| mark.kind == MarkKind::Name), place) {
+                (Some(at), ..) => format!("[{at}]"),
+                (None, Some(mark), _) => self.marked(mark),
+                (None, None, links::Place::Object(index)) => objects.object(index).type_name().map_or("?", short).to_owned(),
+                _ => return None,
+            };
+            Some(Step { name, place, is_list: self.list(line).is_some() })
+        };
+        lines.into_iter().filter_map(step).collect()
     }
 
     /// What `mark` is on, without quotes.
@@ -177,6 +244,20 @@ impl Text {
         }
     }
 
+    /// The type of the object `line` starts, or of the first in a list there.
+    fn object_type<'a>(&self, objects: &'a Objects, line: u32) -> Option<&'a str> {
+        let object = match self.lines[line as usize].1 {
+            Place::Object(index) => objects.object(index),
+            Place::Value(index) => match objects.value(index) {
+                Value::Object(object) => object,
+                Value::Array(array) => array.iter().filter_map(Value::as_object).find(|object| object.fields().is_some())?,
+                _ => return None,
+            },
+            _ => return None,
+        };
+        object.fields().and(object.type_name())
+    }
+
     /// What there is to know about `line`. `objects` are the ones this is the text of.
     pub fn details(&self, objects: &Objects, line: u32) -> Option<Details> {
         let place = self.lines.get(line as usize)?.1;
@@ -220,9 +301,10 @@ impl Text {
                 _ => None,
             });
         }
-        let first = self.marks.partition_point(|mark| mark.line < line);
-        let marks = self.marks[first..].iter().take_while(|mark| mark.line == line);
-        details.link = marks.copied().find(|mark| matches!(mark.kind, MarkKind::File | MarkKind::Object | MarkKind::Guid));
+        let mut within = std::iter::once(line).chain(self.around(line));
+        details.object_type = within.clone().find_map(|line| self.object_type(objects, line)).map(str::to_owned);
+        details.list = within.find_map(|line| self.list(line));
+        details.link = self.marks_on(line).copied().find(|mark| matches!(mark.kind, MarkKind::File | MarkKind::Object | MarkKind::Guid | MarkKind::List));
         Some(details)
     }
 }
@@ -241,6 +323,8 @@ struct Note<'a> {
     index: Option<usize>,
     type_name: &'a str,
     more: String,
+    /// Whether that is how many objects are in a list that makes a table.
+    is_list: bool,
 }
 
 impl Note<'_> {
@@ -293,6 +377,9 @@ impl<'a> Writer<'a> {
         if !note.more.is_empty() {
             text.push_str(before);
             text.push_str(&note.more);
+            if note.is_list {
+                mark(text, text.len() - note.more.len(), MarkKind::List);
+            }
         }
         text.push('\n');
     }
@@ -331,7 +418,7 @@ impl<'a> Writer<'a> {
         let line = self.to.lines.len() as u32;
         let type_name = object.type_name().map_or("", short);
         // A component goes by its type already.
-        let mut note = Note { index, type_name: if name == type_name { "" } else { type_name }, more: String::new() };
+        let mut note = Note { index, type_name: if name == type_name { "" } else { type_name }, ..Note::default() };
         if object.is_changed() || object.state() == State::Unread {
             self.to.doubts.push(Doubt { line, is_unread: object.state() == State::Unread });
         }
@@ -369,7 +456,7 @@ impl<'a> Writer<'a> {
         let place = Place::Value(index);
         match value {
             Value::Object(object) => self.object(place, name, element, object, false),
-            Value::Struct(fields) => self.fields(place, name, &Note { index: element, type_name: short(fields.type_name()), more: String::new() }, Some(fields), false),
+            Value::Struct(fields) => self.fields(place, name, &Note { index: element, type_name: short(fields.type_name()), ..Note::default() }, Some(fields), false),
             Value::Array(array) => self.array(place, name, array),
             Value::GameObject(guid) => match self.objects.game_object(guid).and_then(|node| node.name()) {
                 Some(object) => self.line(place, name, &quoted(object), Some(MarkKind::Object), &Note::new(guid)),
@@ -397,7 +484,8 @@ impl<'a> Writer<'a> {
         let is_number = |value: &Value| matches!(value, Value::Bool(_) | Value::Signed(_) | Value::Unsigned(_) | Value::Float(_) | Value::Double(_));
         let first = array.indices().start;
         if !array.get(0).is_some_and(|value| is_number(&value)) || self.objects.enum_name(first).is_some() {
-            return self.block(place, name, ["[", "]"], &Note::new(array.len()), false, |writer| {
+            let note = Note { is_list: array.len() > 1 && listed(array).is_some(), ..Note::new(array.len()) };
+            return self.block(place, name, ["[", "]"], &note, false, |writer| {
                 for (at, (index, value)) in array.indices().zip(array.iter()).enumerate() {
                     writer.value(index, "", Some(at), value);
                 }
@@ -425,7 +513,7 @@ impl<'a> Writer<'a> {
 }
 
 /// A value on its own, `None` for what has parts.
-fn plain(value: Value) -> Option<String> {
+pub(crate) fn plain(value: Value) -> Option<String> {
     Some(match value {
         Value::Bool(value) => value.to_string(),
         Value::Signed(value) => value.to_string(),
@@ -467,12 +555,12 @@ pub fn short(name: &str) -> &str {
 }
 
 /// The number `value` is written as, not the closest to it: 0.1 stays 0.1.
-fn widen(value: f32) -> f64 {
+pub(crate) fn widen(value: f32) -> f64 {
     value.to_string().parse().unwrap_or(value.into())
 }
 
 /// Short enough to read: far from 1 with an exponent.
-fn number(value: f64) -> String {
+pub(crate) fn number(value: f64) -> String {
     if value != 0.0 && value.is_finite() && !(1e-5..1e12).contains(&value.abs()) { format!("{value:e}") } else { value.to_string() }
 }
 
@@ -572,7 +660,7 @@ mod tests {
         assert_eq!(text.marks.iter().filter(|mark| mark.kind != MarkKind::Name).map(marked).collect::<Vec<_>>(), [types.clone(), ("Upper".to_owned(), MarkKind::Enum), types]);
         let upper = details(8).unwrap();
         assert_eq!((upper.type_name.as_deref(), upper.value.as_deref(), upper.number.as_deref()), (Some("app.Level"), Some("Upper"), Some("7")));
-        assert_eq!(details(9).unwrap(), Details { type_name: Some("app.Level".into()), value: Some("8".into()), ..Details::default() });
+        assert_eq!(details(9).unwrap(), Details { type_name: Some("app.Level".into()), object_type: Some("app.Shape".into()), value: Some("8".into()), ..Details::default() });
         assert_eq!(details(4).unwrap().type_name.as_deref(), Some("app.Shape"));
         assert_eq!((details(11), details(99)), (None, None));
     }

@@ -1,6 +1,6 @@
 //! What the files of a game have in common: the GUIDs by which their values name texts, game objects and one another.
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     io::{self, Read},
     sync::{Arc, Mutex, PoisonError, atomic::Ordering::Relaxed},
     thread,
@@ -36,6 +36,13 @@ pub struct Use {
     pub place: Place,
     /// The number of its field in [`Links::fields`]; of no use for what is not in a field.
     field: u32,
+}
+
+/// A message in one language.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Message {
+    pub name: String,
+    pub text: String,
 }
 
 /// A field with GUIDs, over all files.
@@ -184,6 +191,17 @@ impl Archive {
         MsgFile::read(self.whole(file)?).map_err(io::Error::other)
     }
 
+    /// The messages of `file` in the first of `languages` it has; none of one that cannot be read.
+    pub fn messages(&self, file: NodeId, languages: &[u32]) -> Vec<Message> {
+        let Ok(file) = self.message_file(file) else { return Vec::new() };
+        let language = languages.iter().find_map(|wanted| file.languages.iter().position(|has| has == wanted)).unwrap_or(0);
+        let one = |mut message: ree_formats::msg::Message| {
+            let text = message.texts.get_mut(language).map(std::mem::take).unwrap_or_default();
+            Message { name: message.name, text }
+        };
+        file.messages.into_iter().map(one).collect()
+    }
+
     pub(crate) fn whole(&self, file: NodeId) -> io::Result<Vec<u8>> {
         let mut data = Vec::with_capacity(self.tree().get(file).size().min(crate::inspect::MAX_AHEAD) as usize);
         self.reader(file).map_err(io::Error::other)?.read_to_end(&mut data)?;
@@ -266,6 +284,22 @@ impl Links {
     /// The message `guid` is the number of, and its file.
     pub fn message(&self, guid: Guid) -> Option<(NodeId, u32)> {
         self.uses(guid).iter().find_map(|one| if let Place::Message(index) = one.place { Some((one.file, index)) } else { None })
+    }
+
+    /// What those of `guids` say that are of messages, in the first of `languages` their file has.
+    pub fn messages(&self, archive: &Archive, guids: impl IntoIterator<Item = Guid>, languages: &[u32]) -> HashMap<Guid, Message> {
+        // By their file, so that each is read once.
+        let mut named: HashMap<NodeId, HashSet<(Guid, u32)>> = HashMap::new();
+        for guid in guids {
+            if let Some((file, index)) = self.message(guid) {
+                named.entry(file).or_default().insert((guid, index));
+            }
+        }
+        let read = |(file, guids): (NodeId, HashSet<(Guid, u32)>)| {
+            let messages = archive.messages(file, languages);
+            guids.into_iter().filter_map(|(guid, index)| Some((guid, messages.get(index as usize)?.clone()))).collect::<Vec<_>>()
+        };
+        named.into_iter().flat_map(read).collect()
     }
 
     pub fn guids(&self) -> impl Iterator<Item = Guid> {

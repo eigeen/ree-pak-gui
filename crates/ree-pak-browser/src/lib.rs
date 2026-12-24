@@ -20,6 +20,7 @@ pub mod repack;
 mod selection;
 pub mod search;
 pub mod sound;
+pub mod table;
 mod streaming;
 mod texture;
 mod tree;

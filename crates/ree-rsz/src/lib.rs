@@ -26,7 +26,7 @@ mod tests;
 mod types;
 mod view;
 
-pub use names::Names;
+pub use names::{Kinds, Names};
 pub use objects::{Objects, holds_objects};
 pub use reader::Error;
 pub use types::Types;

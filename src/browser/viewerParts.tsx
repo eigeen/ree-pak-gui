@@ -21,6 +21,16 @@ export function useTools(make: () => JSX.Element) {
   });
 }
 
+/** The widest a menu over a view gets, and the most room it takes below its place. */
+const MENU_WIDTH = 240;
+const MENU_HEIGHT = 260;
+export type MenuPlace = { x: number; y: number; align: "start" | "end"; side: "top" | "bottom" };
+/** Where in `view` a menu opens for a place in the window: to the left of it or above where there is no room. */
+export function menuPlace({ pagePosition, bounds }: NonNullable<Awaited<ReturnType<ViewRef["measure"]>>>, x: number, y: number): MenuPlace {
+  const [left, top] = [x - pagePosition.x, y - pagePosition.y];
+  return { x: left, y: top, align: left + MENU_WIDTH > bounds.size.width ? "end" : "start", side: top + MENU_HEIGHT > bounds.size.height ? "top" : "bottom" };
+}
+
 let host: ViewRef | null = null;
 const focused = signal(false);
 export const viewerHost = {

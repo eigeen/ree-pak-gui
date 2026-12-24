@@ -11,6 +11,7 @@ mod logs;
 use jobs::{OutputJob, Repack, RepackPlan, RepackPreparation};
 mod sound;
 mod storage;
+mod table;
 mod model;
 mod texture;
 mod workbench;
@@ -39,7 +40,7 @@ fn native(registry: &mut Registry) {
     registry.module::<Repack>().class::<RepackPreparation>().class::<RepackPlan>().class::<OutputJob>();
     registry.module::<Desktop>().module::<FileLists>().class::<FileListFetch>().class::<ReadyList>()
         .class::<Archive>().class::<Listing>().class::<Export>()
-        .class::<contents::Contents>().class::<links::LinkScan>().class::<links::Links>().class::<links::LinkUses>()
+        .class::<contents::Contents>().class::<links::LinkScan>().class::<links::Links>().class::<links::LinkUses>().class::<table::TableScan>().class::<table::ObjectTable>()
         .class::<search::TextSearch>()
         .class::<Texture>().register::<TextureImage>();
 }
@@ -341,6 +342,11 @@ impl Archive {
     /// Finds where the GUIDs in the archive's files lead, objects read by the downloaded types of `game`.
     pub fn link_scan(&self, game: String) -> links::LinkScan {
         links::LinkScan::new(Arc::clone(&self.inner), game)
+    }
+
+    /// Finds every object of the type `type_name`, read by the downloaded types of `game`.
+    pub fn table_scan(&self, type_name: String, game: String) -> table::TableScan {
+        table::TableScan::new(Arc::clone(&self.inner), type_name, game)
     }
 
     /// Prepares a search for `text` in all messages and objects, messages rather shown in the first of `languages`,

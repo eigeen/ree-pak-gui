@@ -5,13 +5,19 @@ use std::{borrow::Cow, collections::HashSet};
 use crate::{
     objects::{Objects, RSZ_MAGIC, block_of},
     reader::{Reader, Result},
-    types::{Kind, Types},
+    types::{Field, Kind, Type, Types},
 };
+
+/// Some of a game's types, to tell which files have objects of them.
+pub struct Kinds {
+    /// The numbers files know them by.
+    ids: HashSet<u32>,
+}
 
 /// What of a game's types goes by a name looked for.
 pub struct Names {
-    /// The numbers of the types whose objects can have it.
-    ids: HashSet<u32>,
+    /// The types whose objects can have it.
+    kinds: Kinds,
     /// By an enum's index, whether a member does.
     enums: Vec<bool>,
 }
@@ -20,37 +26,49 @@ impl Types {
     /// What goes by a name `is_wanted` takes: types and their fields when `fields` is set, members of enums when `members` is.
     pub fn names(&self, is_wanted: impl Fn(&str) -> bool, fields: bool, members: bool) -> Names {
         let enums: Vec<bool> = self.enums().iter().map(|one| members && one.members().any(&is_wanted)).collect();
-        // Structures bring their own fields with them.
-        let mut known = vec![None; self.len()];
-        let ids = self.ids().filter(|&(_, index)| self.has(index, &|name| fields && is_wanted(name), &enums, &mut known));
-        Names { ids: ids.map(|(id, _)| id).collect(), enums }
+        let kinds = self.kinds(|one| {
+            (fields && is_wanted(&one.name))
+                || one.fields.iter().any(|field| fields && is_wanted(&field.name) || field.enumeration.is_some_and(|of| enums[of as usize]))
+        });
+        Names { kinds, enums }
     }
 
-    fn has(&self, index: u32, is_wanted: &dyn Fn(&str) -> bool, enums: &[bool], known: &mut [Option<bool>]) -> bool {
+    /// The type called `name`.
+    pub fn named(&self, name: &str) -> Kinds {
+        Kinds { ids: self.ids().filter(|&(_, index)| *self.get(index).name == *name).map(|(id, _)| id).collect() }
+    }
+
+    /// The types with a field `is_wanted` takes by the type it is in, its name and the enum it is of.
+    pub fn with_field(&self, is_wanted: impl Fn(&str, &str, Option<&str>) -> bool) -> Kinds {
+        self.kinds(|one| {
+            let of = |field: &Field| field.enumeration.map(|of| &*self.enumeration(of).name);
+            one.fields.iter().any(|field| is_wanted(&one.name, &field.name, of(field)))
+        })
+    }
+
+    /// The types `is_wanted` takes, or a structure in them.
+    fn kinds(&self, is_wanted: impl Fn(&Type) -> bool) -> Kinds {
+        let mut known = vec![None; self.len()];
+        Kinds { ids: self.ids().filter(|&(_, index)| self.has(index, &is_wanted, &mut known)).map(|(id, _)| id).collect() }
+    }
+
+    fn has(&self, index: u32, is_wanted: &dyn Fn(&Type) -> bool, known: &mut [Option<bool>]) -> bool {
         if let Some(known) = known[index as usize] {
             return known;
         }
         // For one that is, by mistake, in itself.
         known[index as usize] = Some(false);
         let one = self.get(index);
-        let has = is_wanted(&one.name) || one.fields.iter().any(|field| {
-            is_wanted(&field.name)
-                || field.enumeration.is_some_and(|of| enums[of as usize])
-                || matches!(field.kind, Kind::Struct(of) if self.has(of, is_wanted, enums, known))
-        });
+        let has = is_wanted(one) || one.fields.iter().any(|field| matches!(field.kind, Kind::Struct(of) if self.has(of, is_wanted, known)));
         known[index as usize] = Some(has);
         has
     }
 }
 
-impl Names {
-    pub fn is_empty(&self) -> bool {
-        self.ids.is_empty()
-    }
-
-    /// Whether the file `data` has an object that can have one of them. Reads no more than the list of its objects.
+impl Kinds {
+    /// Whether the file `data` has an object of them. Reads no more than the list of its objects.
     pub fn are_in(&self, data: &[u8], version: u32) -> bool {
-        !self.is_empty() && self.find_in(data, version).unwrap_or(false)
+        !self.ids.is_empty() && self.find_in(data, version).unwrap_or(false)
     }
 
     fn find_in(&self, data: &[u8], version: u32) -> Result<bool> {
@@ -76,6 +94,13 @@ impl Names {
             infos.skip(if version > 3 { 4 } else { 12 })?;
         }
         Ok(false)
+    }
+}
+
+impl Names {
+    /// Whether the file `data` has an object that can have one of them. Reads no more than the list of its objects.
+    pub fn are_in(&self, data: &[u8], version: u32) -> bool {
+        self.kinds.are_in(data, version)
     }
 
     /// What the value with this number is called, when its enum has a member looked for.

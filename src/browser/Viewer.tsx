@@ -12,7 +12,7 @@ import { askedUses } from "../links";
 import { ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { resizePane, settings, updateSettings } from "../settings/store";
 import { currentArchive, endFull, landed, stepFile } from "../store";
-import { activeTab, isFull, memoryOf, setFull, type FileMode, type Tab } from "../tabs";
+import { activeTab, isFull, memoryOf, setFull, tableType, type FileMode, type Tab } from "../tabs";
 import { checkTypes, typesArrived, typesUrl } from "../types";
 import { Maximize, Minimize } from "../ui/glyphs";
 import { Segmented } from "../ui/segmented";
@@ -22,6 +22,7 @@ import { FileInfo } from "./FileInfo";
 import { unreadableReason } from "./format";
 import { ModelView } from "./ModelView";
 import { SoundBankView } from "./SoundBankView";
+import { TableView } from "./TableView";
 import { TabStrip } from "./TabStrip";
 import { TextureStage } from "./TextureStage";
 import { UsesPanel } from "./UsesPanel";
@@ -69,7 +70,11 @@ export function Viewer() {
               handleAccessibilityLabel={t("links.resize")}
               onResize={({ sizes }) => { if (sizes.length === 2) resizePane({ usesHeight: sizes[1] }); }}
             >
-              <ResizablePanel minSize={160}><FileView archive={currentArchive()!} tab={tab()} /></ResizablePanel>
+              <ResizablePanel minSize={160}>
+                <If when={tableType(tab().path) != null} else={<FileView archive={currentArchive()!} tab={tab()} />}>
+                  <Each of={[tab().path]}>{(path) => <TableView archive={currentArchive()!} type={tableType(path())!} />}</Each>
+                </If>
+              </ResizablePanel>
               <ResizablePanel size={settings().usesHeight} minSize={100} fixed visible={askedUses() != null}>
                 <If when={askedUses()}><UsesPanel archive={currentArchive()!} /></If>
               </ResizablePanel>

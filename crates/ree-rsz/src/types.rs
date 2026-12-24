@@ -159,10 +159,16 @@ impl<'de> Deserialize<'de> for Types {
                         if field.kind.trim() == "Struct" {
                             structs.push((index, at, original.clone().into_owned()));
                         }
-                        // A number declared as something else than one is of an enum.
-                        let is_enum = matches!(kind, Kind::Signed | Kind::Unsigned) && !original.is_empty() && !original.starts_with("System.");
-                        let enumeration = is_enum.then(|| {
-                            *enums_by_name.entry(original.into_owned()).or_insert_with_key(|name| {
+                        // A number declared as something else than one is of an enum. Monster Hunter Wilds wraps some of
+                        // them, the enum then going by the name of what is around the number.
+                        let is_number = matches!(kind, Kind::Signed | Kind::Unsigned);
+                        let of = if is_number && !original.is_empty() && !original.starts_with("System.") {
+                            Some(original.into_owned())
+                        } else {
+                            raw.name.strip_suffix("_Serializable").filter(|_| is_number && field.name == "_Value").map(|name| format!("{name}_Fixed"))
+                        };
+                        let enumeration = of.map(|of| {
+                            *enums_by_name.entry(of).or_insert_with_key(|name| {
                                 enums.push(Enum::new(name, field.size));
                                 enums.len() as u32 - 1
                             })

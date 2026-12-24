@@ -2,7 +2,7 @@
 use super::*;
 use browser::links::{self, Place};
 use ree_rsz::Guid;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// The longest a message's text is on a line of objects.
 const LABEL: usize = 36;
@@ -235,6 +235,12 @@ pub struct MessageText {
     pub text: String,
 }
 
+impl From<links::Message> for MessageText {
+    fn from(message: links::Message) -> Self {
+        Self { name: message.name, text: message.text }
+    }
+}
+
 impl MessageText {
     /// Its text on one line, no longer than there is room for; its name when it has none.
     pub(super) fn label(&self) -> String {
@@ -279,26 +285,9 @@ pub(super) struct Connected {
 
 impl Connected {
     pub fn new(links: Arc<links::Links>, archive: &browser::Archive, guids: Vec<Guid>, languages: Vec<u32>) -> Self {
-        let mut known = HashMap::new();
-        // By their file, so that each is read once.
-        let mut named: HashMap<u32, Vec<(Guid, u32)>> = HashMap::new();
-        for guid in guids {
-            known.entry(guid).or_insert_with(|| {
-                if let Some((file, index)) = links.message(guid) {
-                    named.entry(file).or_default().push((guid, index));
-                }
-                Known { message: None, definition: links.definition(guid).copied(), count: links.uses(guid).len() as u32 }
-            });
-        }
-        for (file, guids) in named {
-            let Ok(mut file) = archive.message_file(file) else { continue };
-            let language = languages.iter().find_map(|wanted| file.languages.iter().position(|has| has == wanted)).unwrap_or(0);
-            for (guid, index) in guids {
-                let (Some(message), Some(known)) = (file.messages.get_mut(index as usize), known.get_mut(&guid)) else { continue };
-                let text = message.texts.get_mut(language).map(std::mem::take).unwrap_or_default();
-                known.message = Some(MessageText { name: std::mem::take(&mut message.name), text });
-            }
-        }
+        let mut messages = links.messages(archive, guids.iter().copied(), &languages);
+        let known = |guid| (guid, Known { message: messages.remove(&guid).map(Into::into), definition: links.definition(guid).copied(), count: links.uses(guid).len() as u32 });
+        let known = guids.into_iter().collect::<HashSet<_>>().into_iter().map(known).collect();
         Self { links, known, languages }
     }
 

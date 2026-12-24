@@ -3,20 +3,21 @@
 import { cleanup, Clipboard, computed, effect, keymap, resource, signal, token, untracked, View, type ViewRef } from "nsh";
 import { Button as BaseButton, Editor, Menu as BaseMenu, type EditorContextMenuEvent, type EditorDecoration, type EditorFoldRange, type EditorHoverEvent, type EditorPosition, type EditorRef, type EditorSearchResult } from "nsh/base";
 import { t } from "nsh/i18n";
-import type { Contents, ObjectDetails, ObjectMark, ObjectText } from "ree-native";
+import type { Archive, Contents, ObjectDetails, ObjectMark, ObjectText } from "ree-native";
 
 import { MenuSeparator, menuPopup } from "@/components/ui/menu";
 import { Icon, TriangleAlert } from "@/lib/ui/icons";
 import { askUses, linksOf, readLinks } from "../links";
-import { currentArchive, goToFile, goToTarget, landed, openBehind, rememberLine, seeking } from "../store";
-import { keepActive } from "../tabs";
+import { currentArchive, goToFile, goToList, goToTarget, landed, openBehind, openTable, rememberLine, seeking } from "../store";
+import { keepActive, typeName } from "../tabs";
 import { iconButton } from "../ui/toolbar";
 import { createSearch, FindField } from "./contentsParts";
 import { ShortcutItem, shortcutLabel } from "./ExportItems";
 import { formatCount } from "./format";
 import { wantedLanguages } from "./languages";
 import { ObjectHover } from "./ObjectHover";
-import { useTools, type FileViewState } from "./viewerParts";
+import { ListTable } from "./TableView";
+import { menuPlace, useTools, type FileViewState, type MenuPlace } from "./viewerParts";
 import { hint } from "../ui/hint";
 
 /** The marks the editor gets at once, as it takes a limited number: of longer texts those around what is in view. */
@@ -44,6 +45,7 @@ const MARK_CLASS: Record<ObjectMark["kind"], string> = {
   message: "text-code-guid",
   linked: "text-code-guid",
   shared: "text-code-guid",
+  list: "text-muted-foreground",
 };
 /** What a link shows after its name: it leads to another file, to a line of this one, or to a list of places. */
 const LEADS: Partial<Record<ObjectMark["kind"], string>> = { file: " ↗", object: " →", message: " ↗", linked: " ↗" };
@@ -66,7 +68,7 @@ function decorate(mark: ObjectMark, searched: RegExp | null, saying: ReadonlySet
   // A message stands for its GUID, which is what the search finds.
   if (mark.kind === "message" && searched && !searched.test(name) && GUID_PART.test(searched.source)) return out;
   if (searched && name !== mark.target && searched.test(mark.target) && !searched.test(name)) return out;
-  const label = `${name}${mark.kind === "shared" ? `  ×${formatCount(mark.others)}` : (LEADS[mark.kind] ?? "")}`;
+  const label = `${name}${mark.kind === "shared" ? `  ×${formatCount(mark.others)}` : mark.kind === "list" ? ` · ${t("table.table")}` : (LEADS[mark.kind] ?? "")}`;
   return { ...out, label, labelClass: searched?.test(name) || (mark.kind === "message" && saying.has(mark.line)) ? FOUND_CLASS : mark.kind === "missing" ? MISSING_CLASS : LINK_CLASS };
 }
 
@@ -86,9 +88,28 @@ function read(contents: Contents) {
   return written.get(contents)!;
 }
 
-export function ObjectsView(props: { contents: Contents; view: FileViewState }) {
-  const { query } = createSearch(() => props.view);
+/** The text, or the table of a list in it. */
+export function ObjectsView(props: { archive: Archive; contents: Contents; view: FileViewState }) {
   const text = resource(() => props.contents, read);
+  const list = computed(() => {
+    landed();
+    return props.view.memory.list;
+  });
+  return (
+    <View class="flex-1">
+      <Each of={text() ? [text()!] : []}>
+        {(now) => (
+          <If when={list()} else={<TextPane contents={props.contents} written={now()} view={props.view} />}>
+            {(list) => <Each of={[list()]}>{(list) => <ListTable archive={props.archive} source={now().source} list={list()} />}</Each>}
+          </If>
+        )}
+      </Each>
+    </View>
+  );
+}
+
+function TextPane(props: { contents: Contents; written: Written; view: FileViewState }) {
+  const { query } = createSearch(() => props.view);
   const result = signal<EditorSearchResult | null>(null);
   let editor: EditorRef | null = null;
   let doubt = -1;
@@ -101,7 +122,7 @@ export function ObjectsView(props: { contents: Contents; view: FileViewState }) 
   };
   /** Goes to the next object in doubt after the last one gone to, round at the end. */
   const nextDoubt = () => {
-    const lines = text()?.source.doubts() ?? [];
+    const lines = props.written.source.doubts();
     const next = lines.find(({ line }) => line > doubt) ?? lines[0];
     if (!next) return;
     doubt = next.line;
@@ -118,25 +139,17 @@ export function ObjectsView(props: { contents: Contents; view: FileViewState }) 
     </>
   ));
   return (
-    <View class="flex-1">
-      <Each of={text() ? [text()!] : []}>
-        {(now) => <ObjectsText written={now()} view={props.view} query={query()} onResult={(next) => result.set(next)} onEditor={(ref) => { editor = ref; }} />}
-      </Each>
-    </View>
+    <ObjectsText written={props.written} view={props.view} query={query()} onResult={(next) => result.set(next)} onEditor={(ref) => { editor = ref; }} />
   );
 }
 
 /** Words in the order they come on a line, whatever is between them. */
 const pattern = (query: string) => query.trim().split(/\s+/).map((word) => word.replace(/[\\^$.*+?()[\]{}|#&~-]/g, "\\$&")).join(".*?");
 
-/** What floats goes to the left of its place where there is no room for the widest to the right. */
-const MENU_WIDTH = 240;
-/** The most room the menu takes below its place; with less it opens above. */
-const MENU_HEIGHT = 260;
+/** What is said of a line goes to the left of its place where there is no room for the widest to the right. */
 const HOVER_WIDTH = 520;
-type Align = "start" | "end";
-type Hover = { details: ObjectDetails; doubt: string | null; at: EditorHoverEvent["pageBounds"]; align: Align };
-type MenuAt = { x: number; y: number; align: Align; side: "top" | "bottom"; line: number; details: ObjectDetails | null; block: EditorFoldRange | null; selected: string };
+type Hover = { details: ObjectDetails; doubt: string | null; at: EditorHoverEvent["pageBounds"]; align: "start" | "end" };
+type MenuAt = MenuPlace & { line: number; details: ObjectDetails | null; block: EditorFoldRange | null; selected: string };
 
 function ObjectsText(props: { written: Written; view: FileViewState; query: string; onResult: (result: EditorSearchResult) => void; onEditor: (ref: EditorRef) => void }) {
   const { source, text, ranges } = untracked(() => props.written);
@@ -150,7 +163,6 @@ function ObjectsText(props: { written: Written; view: FileViewState; query: stri
   const doubts = new Map(source.doubts().map(({ line, unread }) => [line, t(unread ? "contents.unread" : "contents.changed")]));
   /** Where the text ends on the right, in the window. */
   let right = 0;
-  const sideOf = (x: number, width: number): Align => (x + width > right ? "end" : "start");
   const hover = signal<Hover | null>(null);
   const menu = signal<MenuAt | null>(null);
   const start = (ref: EditorRef) => {
@@ -242,7 +254,8 @@ function ObjectsText(props: { written: Written; view: FileViewState; query: stri
     } else if (details.leadsTo) {
       keepActive();
       goToTarget(details.leadsTo, behind);
-    } else findUses(details, line);
+    } else if (details.link?.kind === "list") goToList(details.list!);
+    else findUses(details, line);
   };
   /** The line whose places are listed, to keep in view as the list takes its room. */
   let listed: number | null = null;
@@ -266,7 +279,7 @@ function ObjectsText(props: { written: Written; view: FileViewState; query: stri
     const [selected, place] = await Promise.all([editor.selectedText(), host.measure()]);
     if (!place) return;
     const line = position.line;
-    menu.set({ x: x - place.pagePosition.x, align: sideOf(x, MENU_WIDTH), side: y + MENU_HEIGHT > place.pagePosition.y + place.bounds.size.height ? "top" : "bottom", y: y - place.pagePosition.y, line, details: source.details(line), block: blockAt(line), selected });
+    menu.set({ ...menuPlace(place, x, y), line, details: source.details(line), block: blockAt(line), selected });
   };
   /** The innermost block a line is of. */
   const blockAt = (line: number) => {
@@ -319,7 +332,7 @@ function ObjectsText(props: { written: Written; view: FileViewState; query: stri
         }}
         onHover={({ position, pageBounds }) => {
           const details = source.details(position.line);
-          hover.set(details && { details, doubt: doubts.get(position.line) ?? null, at: pageBounds, align: sideOf(pageBounds.origin.x, HOVER_WIDTH) });
+          hover.set(details && { details, doubt: doubts.get(position.line) ?? null, at: pageBounds, align: pageBounds.origin.x + HOVER_WIDTH > right ? "end" : "start" });
         }}
         onHoverEnd={() => hover.set(null)}
         onTextPress={({ position, pagePosition, modifiers, clicks }) => {
@@ -365,7 +378,9 @@ function TextMenu(props: {
     >
       <If when={follows()}>{(label) => <ShortcutItem label={label()} keys="F12" onSelect={() => props.onFollow(details()!, props.at.line)} />}</If>
       <If when={details()?.others}><ShortcutItem label={t("links.find")} keys="Shift+F12" onSelect={() => props.onFindUses(details()!, props.at.line)} /></If>
-      <If when={follows() || details()?.others}><MenuSeparator /></If>
+      <If when={details()?.list}>{(list) => <ShortcutItem label={t("table.openList")} onSelect={() => goToList(list())} />}</If>
+      <If when={details()?.objectType}>{(type) => <ShortcutItem label={t("table.open", { type: typeName(type()) })} onSelect={() => openTable(type())} />}</If>
+      <If when={follows() || details()?.others || details()?.objectType}><MenuSeparator /></If>
       <ShortcutItem label={t("contents.copy")} keys={shortcutLabel("C")} disabled={!props.at.selected} onSelect={() => props.onCopy(props.at.selected)} />
       <If when={details()?.value != null}><ShortcutItem label={t("contents.copyValue")} onSelect={() => props.onCopy(details()!.value!)} /></If>
       <If when={props.at.block}>{(block) => <ShortcutItem label={t("contents.copyBlock")} onSelect={() => props.onCopyBlock(block())} />}</If>

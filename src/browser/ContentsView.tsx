@@ -54,7 +54,7 @@ function ContentsView(props: Props) {
       <If when={kind() === "materials"} else={
         <If when={kind() === "motions"} else={
           <If when={kind() === "objects"} else={<References {...props} />}>
-            <ObjectsView contents={props.contents} view={props.view} />
+            <ObjectsView archive={props.archive} contents={props.contents} view={props.view} />
           </If>
         }>
           <Motions {...props} />

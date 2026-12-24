@@ -1,0 +1,41 @@
+{
+  "dd2": {
+    "fields": {
+      "_ItemId": "app.ItemIDEnum",
+      "ItemId": "app.ItemIDEnum",
+      "_NeedItemId0": "app.ItemIDEnum",
+      "_NeedItemId1": "app.ItemIDEnum",
+      "_FakeItemId": "app.ItemIDEnum",
+      "_DecayedItemId": "app.ItemIDEnum",
+      "app.ItemDataParam._Id": "app.ItemIDEnum",
+      "app.ItemWeaponParam._Id": "app.ItemIDEnum",
+      "app.ItemArmorParam._Id": "app.ItemIDEnum",
+      "app.ItemShopAdditionalParam._Id": "app.ItemIDEnum",
+      "app.ItemDropParam.Table.Item._Id": "app.ItemIDEnum",
+      "app.ItemDataParam._ModelId": "app.ItemModelIDEnum",
+      "app.ItemDataParam._FieldModelId": "app.ItemModelIDEnum",
+      "app.ItemModelPrefabParam._ModelId": "app.ItemModelIDEnum",
+      "app.ItemShopParam._ShopId": "app.ItemShopParam",
+      "app.NpcShopItemParam._ShopID": "app.ItemShopParam",
+      "_IDValue": "app.QuestDefine.ID",
+      "app.QuestTreeData.NodeData._QuestID": "app.QuestDefine.ID",
+      "app.AppEventCatalogBase`1.Resource<app.TalkEventResourcePack>._ID": "app.QuestDefine.ID",
+      "app.AppEventCatalogBase`1.Resource<app.MovieResource>._ID": "app.MovieDefine.ID",
+      "app.AppEventCatalogBase`1.Resource<app.TimelineEventResource>._ID": "app.TimelineEventDefine.ID",
+      "app.TimelineEventDynamicResourceData._EventID": "app.TimelineEventDefine.ID",
+      "app.TimelineEventResource._IDNumber": "app.TimelineEventDefine.ID",
+      "_CutSceneId": "app.TimelineEventDefine.ID",
+      "app.SoundEventCatalogData.CatalogData.CutSceneId": "app.TimelineEventDefine.ID"
+    },
+    "names": {
+      "app.ItemIDEnum": {
+        "files": ["Message/UI/ItemName.msg", "Message/UI/ItemName_END.msg"],
+        "message": "item_name_{id}"
+      },
+      "app.CharacterID": {
+        "files": ["Message/UI/CharacterName.msg", "Message/UI/CharacterName_CONTENTS_0014_END.msg"],
+        "message": "Mes_{name}"
+      }
+    }
+  }
+}

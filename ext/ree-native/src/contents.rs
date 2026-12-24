@@ -1,7 +1,9 @@
 //! What the inspector lists of a file: its messages, materials, motions, objects, or the files it names.
 use super::*;
 use super::links::{Connected, LinkTarget, Links, MessageText};
+use super::table::ObjectTable;
 use browser::{
+    table::{Ids, Table},
     contents::{Contents as Source, Reference},
     objects,
 };
@@ -100,6 +102,8 @@ pub enum ObjectMarkKind {
     Linked,
     /// A GUID that is in more places, none of them the one to go to.
     Shared,
+    /// How many objects are in a list that makes a table.
+    List,
 }
 
 /// Text on a line of objects that means more than its syntax tells.
@@ -109,7 +113,8 @@ pub struct ObjectMark {
     pub start: u32,
     pub end: u32,
     pub kind: ObjectMarkKind,
-    /// What it stands for: the path or the name of a file or an object, the text of a message, or the GUID.
+    /// What it stands for: the path or the name of a file or an object, the text of a message, the GUID, or how many
+    /// objects.
     pub target: Option<String>,
     /// The other places a shared GUID is in.
     pub others: u32,
@@ -122,6 +127,8 @@ pub struct ObjectDetails {
     pub value: Option<String>,
     /// The full name of the object's type, or of the enum the number is of.
     pub type_name: Option<String>,
+    /// The type of the object the line is of, or of those in the list there: all of them make a table.
+    pub object_type: Option<String>,
     /// The number, when the line has its name.
     pub number: Option<String>,
     pub file: Option<FileReference>,
@@ -130,7 +137,9 @@ pub struct ObjectDetails {
     pub color: Option<String>,
     /// The line with the object, which this one only names.
     pub written_at: Option<u32>,
-    /// What in the line leads there, or to the file.
+    /// The list that makes a table: the one on the line, or else the innermost it is in.
+    pub list: Option<LinkTarget>,
+    /// What in the line leads there, to the file or to the table of the list.
     pub link: Option<ObjectMark>,
     /// The message the GUID is of.
     pub message: Option<MessageText>,
@@ -146,6 +155,16 @@ pub struct ObjectSaying {
     pub guids: Vec<String>,
     /// The lines they are on.
     pub lines: Vec<u32>,
+}
+
+/// One of what a list is in, from the outermost on, or the list itself.
+#[derive(Debug, Clone, JsObject)]
+pub struct ListStep {
+    /// The field it is in, or `[n]` in a list.
+    pub name: String,
+    pub at: LinkTarget,
+    /// Whether it is a list that makes a table.
+    pub is_list: bool,
 }
 
 /// The objects of a file as text, with what each line stands for.
@@ -182,8 +201,9 @@ impl ObjectText {
             objects::MarkKind::File if is_there => ObjectMarkKind::File,
             objects::MarkKind::File => ObjectMarkKind::Missing,
             objects::MarkKind::Object => ObjectMarkKind::Object,
+            objects::MarkKind::List => ObjectMarkKind::List,
         };
-        let leads = matches!(mark.kind, objects::MarkKind::File | objects::MarkKind::Object);
+        let leads = matches!(mark.kind, objects::MarkKind::File | objects::MarkKind::Object | objects::MarkKind::List);
         mark_as(kind, leads.then(|| self.inner.marked(mark)), 0)
     }
 }
@@ -275,6 +295,23 @@ impl ObjectText {
         self.inner.line_of(target.place())
     }
 
+    /// What leads to a list, and itself at the end; nothing when it is not written.
+    pub fn trail(&self, list: LinkTarget) -> Vec<ListStep> {
+        let steps = self.inner.trail(&self.objects, list.index).into_iter();
+        steps.map(|step| ListStep { name: step.name, at: LinkTarget::at(&self.archive, self.node, step.place), is_list: step.is_list }).collect()
+    }
+
+    /// The objects of a list as a table; `null` when they are not of one type.
+    pub async fn list_table(this: Instance<Self>, list: LinkTarget, game: String) -> Result<Option<Instance<ObjectTable>>, String> {
+        let (objects, archive, node) = this.with(|text| (Arc::clone(&text.objects), Arc::clone(&text.archive), text.node));
+        let read = move || {
+            let (types, ids) = (file_lists::types(&game)?, Ids::of_game(&game));
+            let table = Table::of_list(node, &objects, list.index, &ids)?;
+            Some(ObjectTable::new(table, archive, types, ids.into()))
+        };
+        Ok(blocking(read).await.map_err(|error| error.to_string())?.map(Instance::new))
+    }
+
     /// `null` for a line that only closes others.
     pub fn details(&self, line: u32) -> Option<ObjectDetails> {
         let details = self.inner.details(&self.objects, line)?;
@@ -285,12 +322,14 @@ impl ObjectText {
         Some(ObjectDetails {
             value: details.value,
             type_name: details.type_name,
+            object_type: details.object_type,
             number: details.number,
             link: details.link.map(|mark| self.mark(&mark, details.path.as_deref().is_none_or(|path| self.archive.named(&self.path, path).node.is_some()))),
             file: details.path.map(|path| (&self.archive.named(&self.path, &path)).into()),
             guid: details.guid.map(|guid| guid.to_string()),
             color: details.color.map(|[r, g, b, a]| format!("#{r:02x}{g:02x}{b:02x}{a:02x}")),
             written_at: details.written_at,
+            list: details.list.map(|index| LinkTarget::at(&self.archive, self.node, browser::links::Place::Value(index))),
             message: link.message,
             leads_to: link.leads_to,
             others: link.others,

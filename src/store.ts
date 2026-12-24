@@ -30,12 +30,12 @@ import { checkListUpdate, clearListState, currentGame, getList, planList, takeLi
 import { clearLinks, closeUses } from "./links";
 import { clearTextSearch, setSearchWords } from "./textSearch";
 import { cancelTypes, getTypes, typesError, typesUrl } from "./types";
-import { activeTab, addTab, allTabs, carryTabs, clearTabs, isFull, keepActive, memoryOf, noteRecent, reopenTab, setFull, showFile } from "./tabs";
+import { activeTab, addTab, allTabs, carryTabs, clearTabs, isFull, keepActive, memoryOf, noteRecent, reopenTab, setFull, showFile, tableType, tablePath, tabNode } from "./tabs";
 
 export type Sort = { key: SortKey; descending: boolean };
 export type Place = QuerySource;
 /** Where back and forward go: a place, the file on screen beside it, and the line its text was at. */
-type Stop = { place: Place; file: string | null; line: number | null };
+type Stop = { place: Place; file: string | null; line: number | null; list: LinkTarget | null };
 export type SearchOptions = { regex: boolean; caseSensitive: boolean };
 
 const archive = signal<Archive | null>(null);
@@ -330,7 +330,8 @@ function moveTo(next: Place, focus: number | null) {
 /** Where we are, to come back to. */
 function hereStop(): Stop {
   const file = activeTab()?.path ?? null;
-  return { place: place(), file, line: file == null ? null : (memoryOf(file).text?.line ?? null) };
+  const memory = file == null ? null : memoryOf(file);
+  return { place: place(), file, line: memory?.text?.line ?? null, list: memory?.list ?? null };
 }
 
 /** Puts where we are in the history before leaving it. */
@@ -350,9 +351,15 @@ function go(next: Place, focus: number | null = null) {
 function goToStop(stop: Stop) {
   batch(() => {
     if (JSON.stringify(stop.place) !== JSON.stringify(place())) moveTo(stop.place, null);
-    const node = stop.file == null ? null : archive()?.resolve(stop.file);
+    const current = archive();
+    const node = stop.file == null || !current ? null : tabNode(current, stop.file);
     if (stop.file == null || node == null) return;
-    const text = memoryOf(stop.file).text;
+    const memory = memoryOf(stop.file);
+    const { text } = memory;
+    if (memory.list !== stop.list) {
+      memory.list = stop.list;
+      landed.set(landed() + 1);
+    }
     if (text && stop.line != null) {
       text.line = stop.line;
       if (activeTab()?.path === stop.file) seeking.set({ path: stop.file, line: stop.line });
@@ -384,13 +391,22 @@ export function goToFile(node: number) {
   showFile(file, true);
 }
 
+/** Lists all objects of `type` in a tab. */
+export function openTable(type: string) {
+  const path = tablePath(type);
+  if (activeTab()?.path === path) return;
+  remember();
+  jumped = true;
+  showFile({ node: -1, path }, true);
+}
+
 /** Goes to an open file's tab, as it is. */
 export function goToTab(path: string) {
   const tab = allTabs().find((one) => one.path === path);
   if (!tab || activeTab()?.path === path) return;
   remember();
   jumped = true;
-  noteRecent(path);
+  if (tableType(path) == null) noteRecent(path);
   showFile(tab, false);
 }
 
@@ -414,6 +430,7 @@ export function openBehind(node: number) {
 function aim(target: LinkTarget) {
   const memory = memoryOf(target.path);
   memory.landing = target;
+  memory.list = null;
   memory.mode = "content";
   // A search could leave the message out.
   if (target.kind === "message") memory.query = "";
@@ -428,11 +445,27 @@ export function lookAtTarget(target: LinkTarget) {
 
 /** Goes to a place in a file, on screen or not. */
 export function goToTarget(target: LinkTarget, behind = false) {
-  aim(target);
+  goToPlace(target, behind, aim);
+}
+
+/** Shows a list of objects in a file as a table. */
+export function goToList(list: LinkTarget, behind = false) {
+  goToPlace(list, behind, () => {
+    const memory = memoryOf(list.path);
+    memory.list = list;
+    memory.mode = "content";
+  });
+}
+
+function goToPlace(target: LinkTarget, behind: boolean, aim: (target: LinkTarget) => void) {
   if (activeTab()?.path === target.path) {
     rememberLine();
+    aim(target);
     landed.set(landed() + 1);
-  } else (behind ? openBehind : goToFile)(target.node);
+  } else {
+    aim(target);
+    (behind ? openBehind : goToFile)(target.node);
+  }
 }
 
 /** Goes to another line of the file on screen: back comes to this one. */

@@ -746,3 +746,89 @@ fn real_search() {
         }
     }
 }
+
+/// Tables of the types in REE_TABLES, with what each of their columns can be joined to. Set REE_KEY to the game's key.
+#[test]
+#[ignore = "requires REE_GAME, REE_LIST, REE_TYPES, REE_ENUMS, REE_KEY and REE_TABLES"]
+fn real_tables() {
+    use std::sync::Arc;
+    use table::{ColumnId, Ids, Naming, View};
+    let a = sample();
+    let mut types = ree_rsz::Types::read(&std::fs::read(std::env::var_os("REE_TYPES").unwrap()).unwrap()).unwrap();
+    types.read_enums(&std::fs::read(std::env::var_os("REE_ENUMS").unwrap()).unwrap()).unwrap();
+    let types = Arc::new(types);
+    let ids = Arc::new(Ids::of_game(&std::env::var("REE_KEY").unwrap()));
+    let progress = ExportProgress::default();
+    let start = Instant::now();
+    let links = a.links(&types, &progress).unwrap();
+    println!("links {:?}", start.elapsed());
+    for name in std::env::var("REE_TABLES").unwrap().split(',') {
+        let start = Instant::now();
+        let table = a.table(name, &types, &ids, &progress).unwrap();
+        println!("== {name}: {} rows, {} columns, whole {}, {:?}", table.rows.len(), table.columns.len(), table.is_whole, start.elapsed());
+        if table.rows.is_empty() {
+            continue;
+        }
+        let start = Instant::now();
+        let mut view = View::new(table, Arc::clone(&ids));
+        view.say(&a, Some(&links), &[1]);
+        println!("said {:?}", start.elapsed());
+        let start = Instant::now();
+        let columns: Vec<_> = (0..view.first().columns.len() as u32).map(|column| ColumnId { source: 0, column }).collect();
+        let found = view.arranged("a", &columns, Some(table::Sort { by: columns[0], descending: true })).len();
+        println!("arranged {found} {:?}", start.elapsed());
+        let mut joined = Vec::new();
+        for &id in &columns {
+            let column = view.column(id).unwrap();
+            let naming = view.first().naming(id.column);
+            let some: Vec<_> = (0..view.first().rows.len() as u32).step_by(view.first().rows.len() / 3 + 1).map(|row| view.shown(row, id).0.chars().take(24).collect::<String>()).collect();
+            println!("  {} varies {} of {:?} {some:?}", column.path, column.varies, column.of);
+            if !column.varies { continue }
+            let Some(naming) = naming else { continue };
+            // One of each kind will do.
+            if joined.iter().filter(|one| **one == matches!(naming, Naming::Guids(_))).count() > 1 { continue }
+            joined.push(matches!(naming, Naming::Guids(_)));
+            let start = Instant::now();
+            let targets = a.targets(&naming, &types, &ids, Some(&links), &progress).unwrap();
+            println!("    {} targets in {:?}: {:?}", targets.len(), start.elapsed(), targets.iter().take(6).map(|one| format!("{}.{} {}", one.type_name, one.key, one.count)).collect::<Vec<_>>());
+        }
+    }
+}
+
+/// Every list of objects of one type is a table with a row for each, and leads to its place in the text.
+#[test]
+#[ignore = "requires REE_GAME, REE_LIST and REE_TYPES"]
+fn real_lists() {
+    use crate::{links::Place, objects::Text, table::{Cell, Ids, Table}};
+    use rayon::prelude::*;
+    let a = sample();
+    let types = std::sync::Arc::new(ree_rsz::Types::read(&std::fs::read(std::env::var_os("REE_TYPES").unwrap()).unwrap()).unwrap());
+    let start = Instant::now();
+    let files: Vec<_> = (0..a.tree().nodes.len() as u32).filter(|&id| a.tree().node(id).is_some_and(|node| !node.is_dir() && node.name.contains(".user."))).collect();
+    let step = files.len().div_ceil(6000);
+    let found: Vec<_> = files.par_iter().step_by(step).filter_map(|&file| {
+        let version = contents::version(&a.tree().get(file).name)?;
+        let objects = ree_rsz::Objects::read(&a.whole(file).ok()?, version, types.clone()).ok()?;
+        let text = Text::new(&objects);
+        let (mut lists, mut nested, mut slowest) = (0, None, std::time::Duration::ZERO);
+        for mark in text.marks.iter().filter(|mark| mark.kind == objects::MarkKind::List) {
+            let Some(Place::Value(index)) = text.place(mark.line) else { panic!("{} line {}", a.path(file), mark.line) };
+            let start = Instant::now();
+            let table = Table::of_list(file, &objects, index, &Ids::default()).unwrap();
+            slowest = slowest.max(start.elapsed());
+            assert_eq!(table.rows.len().to_string(), text.marked(mark), "{}", a.path(file));
+            let trail = text.trail(&objects, index);
+            assert!(trail.last().is_some_and(|step| step.is_list && step.place == Place::Value(index)));
+            lists += 1;
+            let inner = (0..table.columns.len() as u32).any(|column| matches!(table.cell(0, column), Cell::Objects(2..)));
+            if inner && nested.is_none() {
+                nested = Some((table.rows.len(), trail.into_iter().map(|step| step.name).collect::<Vec<_>>().join(" / ")));
+            }
+        }
+        Some((a.path(file), lists, nested, slowest))
+    }).collect();
+    println!("{} files, {} lists, slowest {:?}, in {:?}", found.len(), found.iter().map(|one| one.1).sum::<usize>(), found.iter().map(|one| one.3).max(), start.elapsed());
+    for (path, lists, nested, _) in found.iter().filter(|one| one.2.is_some()).step_by(1 + found.len() / 400).take(25) {
+        println!("{path}: {lists} lists, {nested:?}");
+    }
+}
