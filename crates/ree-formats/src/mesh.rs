@@ -58,6 +58,13 @@ impl MeshSerializerVersion {
     }
 }
 
+/// How much later than usual the offsets of a header start. Monster Hunter Wilds: Ascendance (seen in its beta, 1.110)
+/// has a field more before them, under the same versions as Wilds: all ones, which the offset that is there otherwise
+/// never is.
+pub(super) fn offsets_shift(file: &Reader<'_>) -> ParseResult<usize> {
+    Ok(if file.fork_at(40)?.read_u64()? == u64::MAX { 8 } else { 0 })
+}
+
 #[derive(Debug, Clone)]
 pub struct MeshHeader {
     pub version: u32,
@@ -111,6 +118,7 @@ impl MeshHeader {
             let _wilds_unkn3 = reader.read_i32()?;
             let _wilds_unkn4 = reader.read_i32()?;
             let _wilds_unkn5 = reader.read_i16()?;
+            reader.skip(offsets_shift(reader)?)?;
             let vertices_offset = reader.read_u64()?;
             let lods_offset = reader.read_u64()?;
             let shadow_lods_offset = reader.read_u64()?;
@@ -614,8 +622,14 @@ impl MeshBuffer {
         version: MeshSerializerVersion,
     ) -> ParseResult<()> {
         let vertex_count = self.vertex_count_from_headers(&self.headers)?;
+        let element = |header: &MeshBufferItemHeader| source.fork_at(self.vertex_buffer_offset.saturating_add(header.offset.into()));
+        // In Wilds the weights run on: two of the second element's are after the first one's six.
+        let mut first_weights = match version {
+            MeshSerializerVersion::MhWilds => self.headers.iter().find(|h| h.kind == VertexBufferType::BoneWeights).map(element).transpose()?,
+            _ => None,
+        };
         for header in &self.headers {
-            let mut reader = source.fork_at(self.vertex_buffer_offset.saturating_add(header.offset.into()))?;
+            let mut reader = element(header)?;
             match header.kind {
                 VertexBufferType::Position => {
                     self.positions = (0..vertex_count)
@@ -648,6 +662,11 @@ impl MeshBuffer {
                     let mut skin = Skin { per_vertex: bones_per_weight(version), ..Default::default() };
                     for _ in 0..vertex_count {
                         read_weights(&mut reader, skin.per_vertex, &mut skin)?;
+                        if header.kind == VertexBufferType::BoneWeights2 && let Some(first) = &mut first_weights {
+                            let at = skin.weights.len() - skin.per_vertex;
+                            skin.weights[at..].rotate_right(2);
+                            skin.weights[at..at + 2].copy_from_slice(&first.read_bytes(16)?[14..]);
+                        }
                     }
                     self.skins.push(skin);
                 }
@@ -1130,5 +1149,23 @@ mod tests {
         assert_eq!(header.name_offsets_offset, 0xd00);
         assert_eq!(header.streaming_info_offset, 0);
         assert_eq!(header.vertices_offset, 0);
+    }
+
+    /// Monster Hunter Wilds and Ascendance share their versions, but not where the offsets start.
+    #[test]
+    fn reads_both_wilds_header_layouts() {
+        for extra in [&[][..], &[u64::MAX]] {
+            let mut data = Vec::new();
+            for value in [MESH_MAGIC, 240704828, 0, 0, 0, 0x8200_0003, 0x54, 0, u32::MAX, u32::MAX] {
+                data.extend_from_slice(&value.to_le_bytes());
+            }
+            for offset in extra.iter().copied().chain((1..=17).map(|n| n * 0x100)) {
+                data.extend_from_slice(&offset.to_le_bytes());
+            }
+            let header = MeshHeader::read(&mut Reader::new(&data), 241111606).unwrap();
+            assert_eq!(header.name_count, 3);
+            assert_eq!((header.vertices_offset, header.lods_offset, header.mesh_offset), (0x100, 0x200, 0x700));
+            assert_eq!((header.name_offsets_offset, header.streaming_info_offset), (0xf00, 0x1000));
+        }
     }
 }

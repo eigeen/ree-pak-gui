@@ -158,6 +158,83 @@ fn real_model() {
     }
 }
 
+/// Reads every model, for previews and for exports, and says what is wrong with how many.
+#[test]
+#[ignore = "requires REE_GAME and REE_LIST"]
+fn real_models() {
+    use ree_formats::{Detail, PreviewModel, read_model};
+    use ree_pak_core::utf16_hash::Utf16HashExt;
+    use std::{collections::BTreeMap, sync::{Mutex, atomic::{AtomicUsize, Ordering}}};
+
+    fn fault(model: &PreviewModel) -> Option<&'static str> {
+        let size = model.bounds.sphere_radius.max(0.01);
+        for mesh in &model.meshes {
+            let count = mesh.positions.len();
+            if mesh.indices.is_empty() || mesh.indices.iter().any(|&i| i as usize >= count) {
+                return Some("no faces, or some beyond the vertices");
+            }
+            let within = |p: &[f32; 3]| (0..3).all(|i| p[i] >= model.bounds.min[i] - size && p[i] <= model.bounds.max[i] + size);
+            if !mesh.positions.iter().all(within) {
+                return Some("vertices far outside the bounds");
+            }
+            // Some games store normals longer than one; that of a vertex still goes the way of its faces.
+            let sub = |a: [f32; 3], b: [f32; 3]| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+            let dot = |a: [f32; 3], b: [f32; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+            let along = mesh.indices.chunks_exact(3).filter(|face| {
+                let [a, b, c] = [0, 1, 2].map(|i| mesh.positions[face[i] as usize]);
+                let (u, v) = (sub(b, a), sub(c, a));
+                let across = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+                mesh.normals.is_empty() || dot(across, mesh.normals[face[0] as usize]) >= 0.
+            });
+            if along.count() * 3 * 10 < mesh.indices.len() * 7 {
+                return Some("normals that do not fit the faces");
+            }
+            let skin = &mesh.skin;
+            let is_whole = |weights: &[u8]| (250..=260).contains(&weights.iter().map(|&w| u32::from(w)).sum::<u32>());
+            if skin.per_vertex > 0 && skin.weights.chunks(skin.per_vertex).filter(|w| is_whole(w)).count() * 10 < count * 9 {
+                return Some("weights that do not add up");
+            }
+        }
+        None
+    }
+
+    let a = sample();
+    let models: Vec<_> = (0..a.tree().nodes.len() as u32).filter(|&id| a.is_model(id)).collect();
+    let (next, results) = (AtomicUsize::new(0), Mutex::new(BTreeMap::<String, (usize, String)>::new()));
+    let bytes = |id| {
+        let mut data = Vec::new();
+        a.reader(id).unwrap().read_to_end(&mut data).unwrap();
+        data
+    };
+    std::thread::scope(|scope| {
+        for _ in 0..8 {
+            scope.spawn(|| {
+                while let Some(&id) = models.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    let path = a.path(id);
+                    let version = path.to_ascii_lowercase().rsplit_once(".mesh.").unwrap().1.split('.').next().unwrap().parse().unwrap();
+                    let mesh = bytes(id);
+                    let streaming = path.to_ascii_lowercase().replacen("natives/stm/", "natives/stm/streaming/", 1);
+                    let stream = a.resolve(&streaming).or_else(|| a.node_of_hash(streaming.as_str().hash_mixed())).map(bytes);
+                    let kind = String::from_utf8_lossy(&mesh[..4.min(mesh.len())]).into_owned();
+                    for detail in [Detail::Preview, Detail::Full] {
+                        let result = match read_model(&mesh, version, stream.as_deref(), detail) {
+                            Ok(model) => fault(&model).unwrap_or("good").to_owned(),
+                            // Not where, so that the same trouble counts as one.
+                            Err(e) => e.to_string().split(" at ").next().unwrap().to_owned(),
+                        };
+                        let mut results = results.lock().unwrap();
+                        results.entry(format!("{kind} {} {result}", if detail == Detail::Full { "export" } else { "preview" })).or_insert((0, path.clone())).0 += 1;
+                    }
+                }
+            });
+        }
+    });
+    println!("{} models", models.len());
+    for (what, (count, path)) in results.into_inner().unwrap() {
+        println!("{count:6} {what}  {path}");
+    }
+}
+
 /// Reads the objects of every scene, prefab and user data. Set REE_TYPES to a dump of the game's types.
 #[test]
 #[ignore = "requires REE_GAME, REE_LIST and REE_TYPES"]

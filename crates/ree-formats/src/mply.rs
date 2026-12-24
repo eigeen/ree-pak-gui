@@ -1,7 +1,9 @@
 //! Meshlet meshes ("MPLY"): small clusters with their own compressed vertices, merged here into one
 //! submesh per part and material. Layout after REE-Lib's MplyMeshFile
-//! (https://github.com/kagenocookie/RE-Engine-Lib, MIT License, Copyright (c) 2025 shadowcookie).
-use crate::mesh::{MeshSerializerVersion, dequantize_normal, is_outline, read_color, read_half2, read_tangent};
+//! (https://github.com/kagenocookie/RE-Engine-Lib, MIT License, Copyright (c) 2025 shadowcookie); the flags of Wilds
+//! and the order of a cluster's values after REasy (https://github.com/seifhassine/REasy, MIT License, Copyright (c)
+//! 2025 Battlezone).
+use crate::mesh::{MeshSerializerVersion, dequantize_normal, is_outline, offsets_shift, read_color, read_half2, read_tangent};
 use crate::{
     Detail,
     model::{PreviewBounds, PreviewMaterial, PreviewModel, PreviewSubmesh, Skin},
@@ -19,13 +21,14 @@ const HAS_COLOR: u32 = 1 << 8;
 /// The second and third UV sets: the bit that says a cluster has it, and that its vertices share one.
 const MORE_UVS: [(u32, u32); 2] = [(1 << 9, 1 << 2), (1 << 10, 1 << 3)];
 const POSITION_10_BIT: u32 = 1 << 12;
-// Newer versions only.
+const POSITION_8_BIT: u32 = 1 << 13;
+const TANGENT_SIGNS: u32 = 1 << 15;
+// From Pragmata on.
 const SMALL_NORMAL: u32 = 1 << 5;
 const HAS_WEIGHTS: u32 = 1 << 6;
 const UNIFORM_WEIGHTS: u32 = 1 << 7;
-const POSITION_8_BIT: u32 = 1 << 13;
-const TANGENT_SIGNS: u32 = 1 << 15;
-// The 2024 layout only.
+// Up to Monster Hunter Wilds.
+const NO_TANGENT_SIGNS_2024: u32 = 1 << 14;
 const UNIFORM_WEIGHTS_2024: u32 = 1 << 5;
 const SMALL_NORMAL_2024: u32 = 1 << 6;
 const HAS_WEIGHTS_2024: u32 = 1 << 11;
@@ -47,7 +50,8 @@ impl Header {
         let [name_count, clusters, layout, bones, bone_names, names] = if old {
             [20, 160, 40, 128, 120, 136]
         } else {
-            [20, 40, 56, 120, 136, 152]
+            let shift = offsets_shift(file)? as u64;
+            [20, 40 + shift, 56 + shift, 120 + shift, 136 + shift, 152 + shift]
         };
         let offset = |at| file.fork_at(at)?.read_u64();
         Ok(Self {
@@ -90,6 +94,8 @@ impl Cluster {
     /// `data` starts at the cluster's level of detail block; alignment counts from there.
     fn read(data: &Reader<'_>, at: u64, version: MeshSerializerVersion, detail: Detail) -> ParseResult<Self> {
         let old = version == MeshSerializerVersion::Dd2;
+        // Wilds has the scales of later games, with these flags still where they were.
+        let old_flags = version <= MeshSerializerVersion::MhWilds;
         let mut r = data.fork_at(at)?;
         let center = r.read_vec3()?;
         let [vertices, faces, material, part] = [r.read_u8()?, r.read_u8()?, r.read_u8()?, r.read_u8()?];
@@ -120,16 +126,16 @@ impl Cluster {
         }
         r.align(4)?;
 
-        let small = has(if old { SMALL_NORMAL_2024 } else { SMALL_NORMAL });
+        let small = has(if old_flags { SMALL_NORMAL_2024 } else { SMALL_NORMAL });
         let normal = |r: &mut Reader<'_>| {
             let normal = dequantize_normal(r)?;
             Ok((normal, if small { None } else { Some(read_tangent(r)?) }))
         };
         let (normals, tangents): (Vec<_>, Vec<_>) =
             repeated(&mut r, vertices, has(UNIFORM_NORMAL), normal)?.into_iter().unzip();
-        if !old && small && has(TANGENT_SIGNS) {
-            r.skip(vertices.div_ceil(8))?;
-            r.align(4)?;
+        let signs = has(TANGENT_SIGNS) && if old_flags { !old && !has(NO_TANGENT_SIGNS_2024) } else { small };
+        if signs {
+            r.skip(vertices.div_ceil(32) * 4)?;
         }
         let uvs = repeated(&mut r, vertices, has(UNIFORM_UV0), read_half2)?;
         let mut cluster = Self {
@@ -146,30 +152,38 @@ impl Cluster {
         };
         if detail == Detail::Full {
             cluster.tangents = tangents.into_iter().flatten().collect();
-            for (uvs, (present, uniform)) in cluster.more_uvs.iter_mut().zip(MORE_UVS) {
-                if has(present) {
-                    *uvs = repeated(&mut r, vertices, has(uniform), read_half2)?;
-                }
-            }
             let [weights, uniform_weights] =
-                if old { [HAS_WEIGHTS_2024, UNIFORM_WEIGHTS_2024] } else { [HAS_WEIGHTS, UNIFORM_WEIGHTS] };
-            if has(weights) {
-                let per_vertex = bones_per_weight(version);
-                cluster.skin.per_vertex = per_vertex;
-                for _ in 0..if has(uniform_weights) { 1 } else { vertices } {
-                    read_weights(&mut r, per_vertex, &mut cluster.skin)?;
+                if old_flags { [HAS_WEIGHTS_2024, UNIFORM_WEIGHTS_2024] } else { [HAS_WEIGHTS, UNIFORM_WEIGHTS] };
+            // The weights are between the second and third UV sets; in Wilds, last.
+            let last = version == MeshSerializerVersion::MhWilds;
+            for (set, (present, uniform)) in MORE_UVS.into_iter().enumerate() {
+                if set == 1 && has(weights) && !last {
+                    cluster.skin = read_skin(&mut r, vertices, has(uniform_weights), version)?;
                 }
-                if has(uniform_weights) {
-                    cluster.skin.bones = cluster.skin.bones.repeat(vertices);
-                    cluster.skin.weights = cluster.skin.weights.repeat(vertices);
+                if has(present) {
+                    cluster.more_uvs[set] = repeated(&mut r, vertices, has(uniform), read_half2)?;
                 }
             }
             if has(HAS_COLOR) {
                 cluster.colors = repeated(&mut r, vertices, has(UNIFORM_COLOR), read_color)?;
             }
+            if has(weights) && last {
+                cluster.skin = read_skin(&mut r, vertices, has(uniform_weights), version)?;
+            }
         }
         Ok(cluster)
     }
+}
+fn read_skin(r: &mut Reader<'_>, vertices: usize, uniform: bool, version: MeshSerializerVersion) -> ParseResult<Skin> {
+    let mut skin = Skin { per_vertex: bones_per_weight(version), ..Default::default() };
+    for _ in 0..if uniform { 1 } else { vertices } {
+        read_weights(r, skin.per_vertex, &mut skin)?;
+    }
+    if uniform {
+        skin.bones = skin.bones.repeat(vertices);
+        skin.weights = skin.weights.repeat(vertices);
+    }
+    Ok(skin)
 }
 /// Reads one value for each vertex, or a single one they all share.
 fn repeated<T: Copy>(

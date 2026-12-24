@@ -1,6 +1,7 @@
 //! Resolve resources against the same pak as the mesh, then the newest available overlay.
 use crate::{Archive, ExportProgress, NodeId, output::check, tree::FileSlot};
 use ree_formats::{Detail, MdfFile, PreviewMaterial, PreviewModel};
+use ree_pak_core::utf16_hash::Utf16HashExt;
 use rustc_hash::FxHashMap;
 use std::io::{self, Read};
 
@@ -112,7 +113,8 @@ impl Archive {
         })?;
         let stream = streamed(&path)
             .filter(|v| v != &path)
-            .and_then(|v| self.resolve(&v))
+            // Lists of names miss some that are in the paks.
+            .and_then(|v| self.resolve(&v).or_else(|| self.node_of_hash(v.as_str().hash_mixed())))
             .map(|node| {
                 let slot = self
                     .preferred_slot(node, slot.pak)

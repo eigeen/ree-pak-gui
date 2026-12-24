@@ -86,5 +86,11 @@ pub(crate) fn read_weights(r: &mut Reader<'_>, per_vertex: usize, skin: &mut Ski
         skin.bones.extend(r.read_bytes(8)?.iter().map(|&bone| u16::from(bone)));
     }
     skin.weights.extend(&r.read_bytes(8)?[..per_vertex]);
+    // Of eight weights the last is not stored, but what the others leave.
+    let start = skin.weights.len() - per_vertex;
+    if let [others @ .., seventh, last @ 0] = &mut skin.weights[start..] && per_vertex == 8 && *seventh > 0 {
+        let sum = others.iter().map(|&weight| u32::from(weight)).sum::<u32>() + u32::from(*seventh);
+        *last = 255u32.saturating_sub(sum) as u8;
+    }
     Ok(())
 }
