@@ -6,6 +6,7 @@ mod contents;
 mod file_lists;
 mod jobs;
 mod links;
+mod search;
 mod logs;
 use jobs::{OutputJob, Repack, RepackPlan, RepackPreparation};
 mod sound;
@@ -39,6 +40,7 @@ fn native(registry: &mut Registry) {
     registry.module::<Desktop>().module::<FileLists>().class::<FileListFetch>().class::<ReadyList>()
         .class::<Archive>().class::<Listing>().class::<Export>()
         .class::<contents::Contents>().class::<links::LinkScan>().class::<links::Links>().class::<links::LinkUses>()
+        .class::<search::TextSearch>()
         .class::<Texture>().register::<TextureImage>();
 }
 
@@ -336,12 +338,18 @@ impl Archive {
             .await.map_err(|error| error.to_string())?
     }
 
-    /// Reads the whole of file `node` for what it lists: messages, materials, motions, objects, or the files it names.
     /// Finds where the GUIDs in the archive's files lead, objects read by the downloaded types of `game`.
     pub fn link_scan(&self, game: String) -> links::LinkScan {
         links::LinkScan::new(Arc::clone(&self.inner), game)
     }
 
+    /// Prepares a search for `text` in all messages and objects, messages rather shown in the first of `languages`,
+    /// objects read by the downloaded types of `game`.
+    pub fn text_search(&self, text: String, scope: search::TextScope, languages: Vec<u32>, game: Option<String>) -> search::TextSearch {
+        search::TextSearch::new(Arc::clone(&self.inner), text, scope, languages, game)
+    }
+
+    /// Reads the whole of file `node` for what it lists: messages, materials, motions, objects, or the files it names.
     /// Objects are read by the downloaded types of `game`.
     pub async fn contents(this: Instance<Self>, node: u32, game: Option<String>) -> Result<contents::Contents, String> {
         let archive = this.with(|archive| Arc::clone(&archive.inner));

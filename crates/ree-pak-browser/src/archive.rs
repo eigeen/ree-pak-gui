@@ -6,8 +6,9 @@ use std::sync::{Arc, OnceLock};
 
 use ree_pak_core::filename::FileNameTable;
 use ree_pak_core::pak::PakEntry;
-use ree_pak_core::pakfile::{MmapFile, PakFile, PakReader};
+use ree_pak_core::pakfile::{CloneableFile, PakFile};
 use ree_pak_core::utf16_hash::{Utf16HashExt, Utf16LeString};
+use rayon::prelude::*;
 use rustc_hash::FxHashMap;
 
 use crate::query::{PathIndex, TextCache};
@@ -55,8 +56,8 @@ pub enum ArchiveError {
 pub struct LoadedPak {
     pub path: PathBuf,
     bytes: u64,
-    file: PakFile<MmapFile>,
-    legacy_map: Option<MmapFile>,
+    file: PakFile<CloneableFile>,
+    legacy_file: Option<CloneableFile>,
 }
 
 impl LoadedPak {
@@ -69,13 +70,13 @@ impl LoadedPak {
     }
 
     pub(crate) fn is_legacy(&self) -> bool {
-        self.legacy_map.is_some()
+        self.legacy_file.is_some()
     }
 
     // V1 stores the length once; this core revision uses a zero compressed length in its reader.
-    pub(crate) fn legacy_reader(&self, offset: u64) -> io::Result<Option<MmapFile>> {
-        self.legacy_map.as_ref().map(|mapping| {
-            let mut reader = mapping.try_clone()?;
+    pub(crate) fn legacy_reader(&self, offset: u64) -> io::Result<Option<CloneableFile>> {
+        self.legacy_file.as_ref().map(|file| {
+            let mut reader = file.clone();
             reader.seek(SeekFrom::Start(offset))?;
             Ok(reader)
         }).transpose()
@@ -107,6 +108,7 @@ pub struct Archive {
     pub(crate) text_cache: TextCache,
     pub(crate) path_index: OnceLock<PathIndex>,
     pub(crate) motion_files: OnceLock<Vec<NodeId>>,
+    pub(crate) searched_files: OnceLock<Vec<NodeId>>,
 }
 
 struct PakSet {
@@ -120,7 +122,7 @@ impl Archive {
     /// Opens `paths` in load order (see [`crate::discover`]) and names files from `names` when given.
     pub fn open(paths: &[PathBuf], names: Option<&FileNameTable>) -> Result<Self, ArchiveError> {
         let source = Arc::new(PakSet::open(paths)?);
-        Ok(Self::build(source, |hash| names?.get_file_name(hash)?.to_string().ok()))
+        Ok(Self::build(source, |hash| Some(names?.get_file_name(hash)?.to_string().ok()?.into())))
     }
 
     /// Opens the paks with an optional streamed file list.
@@ -132,7 +134,7 @@ impl Archive {
         }
     }
 
-    /// Reuse mapped files and names. A subset cannot introduce a new hash.
+    /// Reuse open files and names. A subset cannot introduce a new hash.
     pub fn reordered(&self, order: &[u32]) -> Result<Self, ArchiveError> {
         let mut seen = vec![false; self.paks().len()];
         let mut paks = Vec::with_capacity(order.len());
@@ -146,7 +148,7 @@ impl Archive {
         }
         Ok(Self::build(Arc::new(PakSet::index(paks)), |hash| {
             let id = self.node_of_hash(hash)?;
-            matches!(self.tree.get(id).kind, NodeKind::File { named: true, .. }).then(|| self.path(id))
+            matches!(self.tree.get(id).kind, NodeKind::File { named: true, .. }).then(|| self.path(id).into())
         }))
     }
 
@@ -156,12 +158,14 @@ impl Archive {
     }
 
     fn with_names(source: Arc<PakSet>, list: &mut dyn BufRead) -> Result<Self, ArchiveError> {
-        let mut entries = read_names(list, &source.winners).map_err(ArchiveError::FileList)?;
-        Ok(Self::build(source, |hash| entries.remove(&hash)))
+        let mut text = String::new();
+        list.read_to_string(&mut text).map_err(ArchiveError::FileList)?;
+        let mut names = read_names(&text, &source.winners);
+        Ok(Self::build(source, |hash| names.remove(&hash)))
     }
 
-    fn build(source: Arc<PakSet>, mut name: impl FnMut(u64) -> Option<String>) -> Self {
-        let mut builder = TreeBuilder::new();
+    fn build<'a>(source: Arc<PakSet>, mut name: impl FnMut(u64) -> Option<Cow<'a, str>>) -> Self {
+        let mut builder = TreeBuilder::with_capacity(source.winners.len());
         let mut by_hash = FxHashMap::with_capacity_and_hasher(source.winners.len(), Default::default());
         let mut named_files = 0;
         for (&hash, &slot) in &source.winners {
@@ -171,13 +175,13 @@ impl Archive {
                     named_files += 1;
                     (path, true)
                 }
-                None => (format!("{UNKNOWN_DIR}/{hash:016X}"), false),
+                None => (format!("{UNKNOWN_DIR}/{hash:016X}").into(), false),
             };
             let node = builder.insert_file(&path, slot, payload_size(entry), named);
             by_hash.insert(hash, node);
         }
 
-        Self { source, tree: builder.finish(), by_hash, named_files, text_cache: TextCache::default(), path_index: OnceLock::new(), motion_files: OnceLock::new() }
+        Self { source, tree: builder.finish(), by_hash, named_files, text_cache: TextCache::default(), path_index: OnceLock::new(), motion_files: OnceLock::new(), searched_files: OnceLock::new() }
     }
 
     /// Named and total winning files, independent of how many pak entries were overridden.
@@ -298,7 +302,7 @@ impl Archive {
 
 impl PakSet {
     fn open(paths: &[PathBuf]) -> Result<Self, ArchiveError> {
-        let paks = paths.iter().map(|path| open_pak(path).map(Arc::new)).collect::<Result<Vec<_>, _>>()?;
+        let paks = paths.par_iter().map(|path| open_pak(path).map(Arc::new)).collect::<Result<Vec<_>, _>>()?;
         Ok(Self::index(paks))
     }
 
@@ -349,35 +353,27 @@ impl PakSet {
     }
 }
 
-fn read_names(reader: &mut dyn BufRead, winners: &FxHashMap<u64, FileSlot>) -> io::Result<FxHashMap<u64, String>> {
-    let mut names = FxHashMap::default();
-    let mut line = String::new();
-    let mut first = true;
-    while reader.read_line(&mut line)? != 0 {
-        let path = line.trim_end_matches(['\r', '\n']);
-        let path = if first { path.strip_prefix('\u{feff}').unwrap_or(path) } else { path };
-        first = false;
-        if !path.trim().is_empty() && !path.trim_start().starts_with('#') {
-            let path = if path.contains('\\') { Cow::Owned(path.replace('\\', "/")) } else { Cow::Borrowed(path) };
-            let hash = Utf16LeString::new_from_str(&path).hash_mixed();
-            if winners.contains_key(&hash) {
-                names.insert(hash, path.into_owned());
-            }
-        }
-        line.clear();
-    }
-    Ok(names)
+/// The paths of a list, one a line, by the hashes of files there are.
+fn read_names<'a>(list: &'a str, winners: &FxHashMap<u64, FileSlot>) -> FxHashMap<u64, Cow<'a, str>> {
+    let lines = list.strip_prefix('\u{feff}').unwrap_or(list).par_lines();
+    let paths = lines.filter(|line| !line.trim().is_empty() && !line.trim_start().starts_with('#'));
+    let names = paths.filter_map(|path| {
+        let path = if path.contains('\\') { Cow::Owned(path.replace('\\', "/")) } else { Cow::Borrowed(path) };
+        let hash = Utf16LeString::new_from_str(&path).hash_mixed();
+        winners.contains_key(&hash).then_some((hash, path))
+    });
+    names.collect::<Vec<_>>().into_iter().collect()
 }
 
 fn open_pak(path: &Path) -> Result<LoadedPak, ArchiveError> {
     let open_error = |source| ArchiveError::Open { path: path.to_path_buf(), source };
     let file = File::open(path).map_err(|e| open_error(e.into()))?;
     let bytes = file.metadata().map_err(|e| open_error(e.into()))?.len();
-    let mapping = MmapFile::new(&file).map_err(|e| open_error(e.into()))?;
-    let file = PakFile::from_reader(mapping.try_clone().map_err(|e| open_error(e.into()))?).map_err(open_error)?;
+    let source = CloneableFile::new(file).map_err(|e| open_error(e.into()))?;
+    let file = PakFile::from_reader(source.clone()).map_err(open_error)?;
     let header = file.metadata().header();
-    let legacy_map = ((header.major_version(), header.minor_version()) == (2, 0)).then_some(mapping);
-    Ok(LoadedPak { path: path.to_path_buf(), bytes, file, legacy_map })
+    let legacy_file = ((header.major_version(), header.minor_version()) == (2, 0)).then_some(source);
+    Ok(LoadedPak { path: path.to_path_buf(), bytes, file, legacy_file })
 }
 
 #[cfg(test)]

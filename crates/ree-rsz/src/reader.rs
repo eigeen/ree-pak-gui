@@ -13,6 +13,8 @@ pub enum Error {
     NoSuchObject(u64),
     #[error("nested too deep")]
     TooDeep,
+    #[error("more objects than fit in the file")]
+    TooMany,
 }
 
 pub type Result<T> = std::result::Result<T, Error>;

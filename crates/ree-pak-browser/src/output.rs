@@ -108,9 +108,9 @@ impl Outputs {
             self.files[c.node as usize].skip = true;
         }
         let mut skipped = 0;
-        let mut bytes = 0;
+        let mut bytes = 0u64;
         for file in &self.files {
-            if file.skip { skipped += 1 } else { bytes += file.size }
+            if file.skip { skipped += 1 } else { bytes = bytes.saturating_add(file.size) }
         }
         p.files_total.store(self.files.len() as u64 - skipped, Relaxed);
         p.bytes_total.store(bytes, Relaxed);

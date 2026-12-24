@@ -140,6 +140,14 @@ pub struct ObjectDetails {
     pub others: u32,
 }
 
+/// The GUIDs in a text whose messages say something.
+#[derive(Debug, Clone, Default, JsObject)]
+pub struct ObjectSaying {
+    pub guids: Vec<String>,
+    /// The lines they are on.
+    pub lines: Vec<u32>,
+}
+
 /// The objects of a file as text, with what each line stands for.
 #[class]
 pub struct ObjectText {
@@ -236,6 +244,30 @@ impl ObjectText {
         let connected = blocking(move || Connected::new(links, &archive, guids, languages)).await.map_err(|error| error.to_string())?;
         this.with_mut(|text| text.connected = Some(connected));
         Ok(true)
+    }
+
+    /// The GUIDs whose message has the words of `text` on one line, in their order: at most `limit` of them, none until
+    /// it is known where they lead.
+    pub fn saying(&self, text: String, limit: u32) -> ObjectSaying {
+        let words: Vec<_> = text.split_whitespace().map(regex::escape).collect();
+        let mut saying = ObjectSaying::default();
+        let (Some(connected), false, Ok(words)) = (&self.connected, words.is_empty(), regex::Regex::new(&format!("(?is){}", words.join(".*?")))) else { return saying };
+        let mut known = std::collections::HashMap::new();
+        for mark in self.inner.marks.iter().filter(|mark| mark.kind == objects::MarkKind::Guid) {
+            let Some(guid) = self.inner.guid(&self.objects, mark) else { continue };
+            let says = *known.entry(guid).or_insert_with(|| {
+                let says = saying.guids.len() < limit as usize
+                    && connected.message(guid).is_some_and(|message| words.is_match(&message.text) || words.is_match(&message.name));
+                if says {
+                    saying.guids.push(guid.to_string());
+                }
+                says
+            });
+            if says {
+                saying.lines.push(mark.line);
+            }
+        }
+        saying
     }
 
     /// The line a target in this file is on, `null` when it is not written.

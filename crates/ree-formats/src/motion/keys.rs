@@ -60,6 +60,10 @@ impl Packing {
             (Shape::One(_) | Shape::Uniform, _) => Some(size * 8),
             (Shape::Two(..), _) => Some(size * 4),
         };
+        // Packed numbers are taken out of 64 bits, each with fewer than those.
+        if bits.is_some_and(|bits| size > 8 || bits >= 64) {
+            return None;
+        }
         let big = match size {
             3 => shape != Shape::All,
             5 | 7 => true,
@@ -81,6 +85,9 @@ impl<const N: usize> Track<N> {
         } else {
             [r.read_u32()?.into(), r.read_u32()?.into(), r.read_u32()?.into()]
         };
+        if count == 0 {
+            return Err(ParseError::Unsupported("a track without keys"));
+        }
         let frames = match (frames, (kind >> 20) & 0xf) {
             (0, _) if count == 1 => vec![0.],
             (0, _) => return Err(ParseError::Unsupported("a track without frames")),

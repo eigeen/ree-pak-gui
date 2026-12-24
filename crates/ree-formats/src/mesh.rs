@@ -527,7 +527,7 @@ impl MeshBuffer {
                 (
                     total_buffer_size,
                     vertex_buffer_size,
-                    total_buffer_size - vertex_buffer_size,
+                    total_buffer_size.saturating_sub(vertex_buffer_size),
                 )
             } else {
                 let _face_buffer_offset = reader.read_u64()?;
@@ -537,7 +537,7 @@ impl MeshBuffer {
                 let vertex_buffer_size = reader.read_i32()?;
                 let face_buffer_total_size = reader.read_i32()?;
                 (
-                    vertex_buffer_size + face_buffer_total_size,
+                    vertex_buffer_size.saturating_add(face_buffer_total_size),
                     vertex_buffer_size,
                     face_buffer_total_size,
                 )
@@ -550,8 +550,8 @@ impl MeshBuffer {
         let mut shadow_face_buffer_offset = reader.read_i32()?;
         let mut occ_face_buffer_offset = reader.read_i32()?;
         if serializer_version < MeshSerializerVersion::Re4 {
-            shadow_face_buffer_offset += vertex_buffer_size;
-            occ_face_buffer_offset += vertex_buffer_size;
+            shadow_face_buffer_offset = shadow_face_buffer_offset.saturating_add(vertex_buffer_size);
+            occ_face_buffer_offset = occ_face_buffer_offset.saturating_add(vertex_buffer_size);
         }
         let blend_shape_offset = reader.read_i32()?;
         if serializer_version >= MeshSerializerVersion::Re4 {
@@ -615,7 +615,7 @@ impl MeshBuffer {
     ) -> ParseResult<()> {
         let vertex_count = self.vertex_count_from_headers(&self.headers)?;
         for header in &self.headers {
-            let mut reader = source.fork_at(self.vertex_buffer_offset + u64::from(header.offset))?;
+            let mut reader = source.fork_at(self.vertex_buffer_offset.saturating_add(header.offset.into()))?;
             match header.kind {
                 VertexBufferType::Position => {
                     self.positions = (0..vertex_count)
@@ -623,7 +623,8 @@ impl MeshBuffer {
                         .collect::<ParseResult<_>>()?;
                 }
                 VertexBufferType::NormalsTangents => {
-                    self.normals.reserve_exact(vertex_count);
+                    self.normals.clear();
+                    self.tangents.clear();
                     for _ in 0..vertex_count {
                         self.normals.push(dequantize_normal(&mut reader)?);
                         match detail {
@@ -654,10 +655,10 @@ impl MeshBuffer {
             }
         }
 
-        let face_buffer_offset = self.vertex_buffer_offset + self.vertex_buffer_size as u64;
+        let face_buffer_offset = self.vertex_buffer_offset.saturating_add(self.vertex_buffer_size.max(0) as u64);
         let main_faces_size = if !has_shadow && !has_occlusion {
             if self.shadow_face_buffer_offset > self.vertex_buffer_size {
-                self.shadow_face_buffer_offset - self.vertex_buffer_size
+                self.shadow_face_buffer_offset.saturating_sub(self.vertex_buffer_size)
             } else {
                 self.face_buffer_total_size
             }
@@ -667,7 +668,7 @@ impl MeshBuffer {
             } else {
                 self.occ_face_buffer_offset
             };
-            next_offset - self.vertex_buffer_size
+            next_offset.saturating_sub(self.vertex_buffer_size)
         }
         .max(0) as usize;
 
@@ -958,8 +959,8 @@ impl MeshGroup {
             let next_offset = submeshes
                 .get(index + 1)
                 .map(|next| next.verts_index_offset)
-                .unwrap_or_else(|| submeshes[0].verts_index_offset + vertex_count);
-            submeshes[index].vert_count = next_offset - submeshes[index].verts_index_offset;
+                .unwrap_or_else(|| submeshes[0].verts_index_offset.saturating_add(vertex_count));
+            submeshes[index].vert_count = next_offset.saturating_sub(submeshes[index].verts_index_offset);
         }
 
         Ok(Self {

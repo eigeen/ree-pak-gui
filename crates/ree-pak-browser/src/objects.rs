@@ -15,6 +15,8 @@ pub use json::write_json;
 /// How long a line with many numbers gets.
 const WIDTH: usize = 100;
 const INDENT: usize = 2;
+/// How deep what is written is in one another at most: only a broken file, or a long chain of objects, gets there.
+const MAX_DEPTH: usize = 200;
 
 /// What a line stands for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -153,6 +155,7 @@ impl Text {
         let line = |place: &links::Place| match place {
             links::Place::Node(index) => self.nodes.get(index).copied(),
             links::Place::Value(index) => values.get(index).copied(),
+            links::Place::Object(index) => self.written.get(index).copied(),
             links::Place::Message(_) => None,
         };
         places.iter().map(line).collect()
@@ -223,6 +226,8 @@ impl Text {
         Some(details)
     }
 }
+
+const TOO_DEEP: &str = "nested too deep";
 
 struct Writer<'a> {
     objects: &'a Objects,
@@ -306,6 +311,9 @@ impl<'a> Writer<'a> {
     fn node(&mut self, node: Node<'a>) {
         let place = Place::Node(node.index());
         let kind = if node.is_folder() { "Folder" } else { "GameObject" };
+        if self.depth >= MAX_DEPTH {
+            return self.line(place, node.name().unwrap_or("?"), "{…}", None, &Note { type_name: kind, more: TOO_DEEP.into(), ..Note::default() });
+        }
         self.to.nodes.insert(node.index(), self.to.lines.len() as u32);
         self.block(place, node.name().unwrap_or("?"), ["{", "}"], &Note { type_name: kind, ..Note::default() }, false, |writer| {
             if let Some(prefab) = node.prefab() {
@@ -335,6 +343,10 @@ impl<'a> Writer<'a> {
                 if let Some(at) = self.to.written.get(&object.index()) {
                     note.more = format!("line {}", at + 1);
                     return self.line(place, name, "{…}", Some(MarkKind::Object), &note);
+                }
+                if self.depth >= MAX_DEPTH {
+                    note.more = TOO_DEEP.into();
+                    return self.line(place, name, "{…}", None, &note);
                 }
                 self.to.written.insert(object.index(), line);
                 self.fields(place, name, &note, object.fields(), is_component);
@@ -475,8 +487,27 @@ mod tests {
       "20": {"name": "app.Shape", "crc": "b", "fields": [
         {"name": "Weight", "type": "F32", "size": 4, "align": 4, "array": false},
         {"name": "Center", "type": "Vec3", "size": 16, "align": 16, "array": false},
-        {"name": "Levels", "type": "S32", "original_type": "app.Level", "size": 4, "align": 4, "array": true}]}
+        {"name": "Levels", "type": "S32", "original_type": "app.Level", "size": 4, "align": 4, "array": true}]},
+      "30": {"name": "app.Link", "crc": "c", "fields": [{"name": "Next", "type": "Object", "size": 4, "align": 4, "array": false}]}
     }"#;
+
+    #[test]
+    fn a_long_chain_of_objects_ends_where_it_is_too_deep() {
+        const COUNT: u32 = 20_000;
+        let fields_at = 64 + (COUNT + 1) * 8;
+        let mut data = b"USR\0".to_vec();
+        let u32s = |data: &mut Vec<u8>, values: &[u32]| data.extend(values.iter().flat_map(|value| value.to_le_bytes()));
+        u32s(&mut data, &[0, 0, 0, 0, 0, 0, 0, 48, 0, 0, 0]);
+        u32s(&mut data, &[0x005a_5352, 16, 1, COUNT + 1, 0, 0, 64, 0, fields_at, 0, fields_at, 0, 1, 0, 0, 0]);
+        u32s(&mut data, &[0, 0]);
+        (0..COUNT).for_each(|_| u32s(&mut data, &[0x30, 0xc]));
+        (1..=COUNT).for_each(|index| u32s(&mut data, &[if index < COUNT { index + 1 } else { 0 }]));
+        let objects = Objects::read(&data, 2, Arc::new(Types::read(TYPES.as_bytes()).unwrap())).unwrap();
+        assert_eq!(doubts(&objects), (0, 0));
+        let text = Text::new(&objects).text;
+        assert_eq!((text.matches("{…}").count(), text.lines().count()), (1, MAX_DEPTH * 2 + 1));
+        assert!(write_json(&objects, &mut std::io::sink()).is_err());
+    }
 
     /// A prefab: the game object `House` with a component, and `Door` under it.
     fn prefab() -> Objects {

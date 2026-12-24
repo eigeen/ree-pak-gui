@@ -24,6 +24,10 @@ impl Enum {
         Self { name: name.into(), size, members: Vec::new(), is_flags: false }
     }
 
+    pub fn members(&self) -> impl Iterator<Item = &str> {
+        self.members.iter().map(|(_, name)| &**name)
+    }
+
     fn cut(&self, value: u64) -> u64 {
         if self.size < 8 { value & ((1 << (8 * self.size)) - 1) } else { value }
     }

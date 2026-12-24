@@ -15,7 +15,7 @@ import { LogButton } from "../logs/LogPanel";
 import { openSettings } from "../settings/SettingsWindow";
 import { resizePane, settings, updateSettings, type ThumbnailSize } from "../settings/store";
 import { isBookmarked, toggleBookmark } from "../bookmarks";
-import { Bookmark, CaseSensitive, Download, LayoutGrid, List, Package, Regex, Sliders } from "../ui/glyphs";
+import { Bookmark, CaseSensitive, Download, FileSearch, LayoutGrid, List, Package, Regex, Sliders } from "../ui/glyphs";
 import { Controls, Paper, TopBar } from "../ui/chrome";
 import { Segmented } from "../ui/segmented";
 import { iconButton, ToolbarButton } from "../ui/toolbar";
@@ -38,9 +38,11 @@ import {
   goUp,
   exportSelection,
   isExporting,
+  isTextSearching,
   navigate,
   openFolder,
   openPakFiles,
+  openSearch,
   search,
   selectAll,
   selectionSize,
@@ -59,6 +61,7 @@ import { FilterMenus } from "./FilterMenus";
 import { loadListings } from "./listing";
 import { Places } from "./Places";
 import { ThumbnailGrid } from "./ThumbnailGrid";
+import { TextSearchPane } from "./TextSearchPane";
 import { Viewer } from "./Viewer";
 import { openQuick, QuickOpen } from "./QuickOpen";
 import { activeTab, closeTab, isFull } from "../tabs";
@@ -259,6 +262,7 @@ function Bar() {
         <SearchField />
       </Controls>
       <Controls>
+        <ToolbarButton icon={FileSearch} label={t("textSearch.openKey")} onPress={() => openSearch(!isTextSearching())} />
         <ToolbarButton icon={Sliders} label={t("settings.title")} onPress={openSettings} />
         <Menu>
           <MenuTrigger>
@@ -395,6 +399,7 @@ export function Browser() {
     "alt+left": goBack,
     "alt+right": goForward,
     "mod+p": openQuick,
+    "mod+shift+f": () => openSearch(true),
     "mod+b": toggleSidebar,
     "mod+w": () => {
       const tab = activeTab();
@@ -435,11 +440,17 @@ export function Browser() {
               onResize={({ sizes }) => { if (sizes.length === 2) resizePane({ listWidth: sizes[0] }); }}
             >
               <ResizablePanel size={Math.max(LEAST_LIST, Math.min(settings().listWidth, room() - LEAST_VIEWER))} minSize={LEAST_LIST} fixed visible={!isFull()} onLayout={({ bounds }) => listWidth.set(bounds.size.width)}>
-                <Toolbar width={listWidth()} />
-                <If when={currentView() === "grid"} else={<FileTable />}>
-                  <ThumbnailGrid />
+                <If when={isTextSearching() ? currentArchive() : null} else={
+                  <>
+                    <Toolbar width={listWidth()} />
+                    <If when={currentView() === "grid"} else={<FileTable />}>
+                      <ThumbnailGrid />
+                    </If>
+                    <StatusBar />
+                  </>
+                }>
+                  {(archive) => <TextSearchPane archive={archive()} />}
                 </If>
-                <StatusBar />
               </ResizablePanel>
               <ResizablePanel minSize={LEAST_VIEWER}>
                 <Viewer />

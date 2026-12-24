@@ -10,6 +10,9 @@ use crate::{Archive, ArchiveError, NodeId};
 #[cfg(test)]
 mod tests;
 
+/// The most memory to take for a file before its bytes are there.
+pub(crate) const MAX_AHEAD: u64 = 64 << 20;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PakSummary {
     pub index: u32,
@@ -165,7 +168,8 @@ impl Archive {
         }
         let size = crate::archive::payload_size(entry);
         let limit = size.min(limit);
-        let mut bytes = Vec::with_capacity(limit as usize);
+        // What the pak says of the size may be wrong.
+        let mut bytes = Vec::with_capacity(limit.min(MAX_AHEAD) as usize);
         if limit != 0 {
             if let Some(reader) = pak.legacy_reader(entry.offset_raw()).map_err(read_error)? {
                 reader.take(limit).read_to_end(&mut bytes).map_err(read_error)?;

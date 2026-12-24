@@ -376,12 +376,17 @@ impl Objects {
     }
 
     fn enumeration(&self, index: u32) -> Option<(&Enum, u64)> {
-        let (value, of) = match self.values[index as usize] {
-            Stored::Signed(value, of) => (value as u64, of?),
-            Stored::Unsigned(value, of) => (value, of?),
+        let value = match self.values[index as usize] {
+            Stored::Signed(value, _) => value as u64,
+            Stored::Unsigned(value, _) => value,
             _ => return None,
         };
-        Some((self.types.enumeration(of), value))
+        Some((self.types.enumeration(self.enum_index(index)?), value))
+    }
+
+    /// Which of the types' enums the value with this number is of.
+    pub(crate) fn enum_index(&self, index: u32) -> Option<u32> {
+        if let Stored::Signed(_, of) | Stored::Unsigned(_, of) = self.values[index as usize] { of } else { None }
     }
 
     /// How many objects there are.

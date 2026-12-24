@@ -101,18 +101,61 @@ impl Objects {
     /// are only marked so.
     pub fn read(data: &[u8], version: u32, types: Arc<Types>) -> Result<Self> {
         let reader = Reader::new(data);
-        let (nodes, block) = match data.get(..4) {
-            Some(USER_MAGIC) => (Vec::new(), reader.fork_at(32)?.u64()?),
+        let nodes = match data.get(..4) {
             Some(PREFAB_MAGIC) => prefab(reader, version)?,
             Some(SCENE_MAGIC) => scene(reader, version)?,
-            _ => return Err(Error::UnknownKind),
+            _ => Vec::new(),
         };
-        let mut objects = Self { types, instances: Vec::new(), values: Vec::new(), nodes: Vec::new(), table: Vec::new(), tops: Vec::new(), left: 0 };
-        objects.table = objects.read_block(reader, block, 0)?;
+        let block = block_of(data, version)?;
+        let mut blocks = Blocks { types: &types, instances: Vec::new(), values: Vec::new(), pending: Vec::new(), room: data.len().saturating_mul(2) + 1024, left: 0 };
+        let table = blocks.read_block(reader, block, 0)?;
+        let Blocks { instances, values, left, .. } = blocks;
+        let mut objects = Self { types, instances, values, nodes: Vec::new(), table, tops: Vec::new(), left };
         objects.link(nodes);
         Ok(objects)
     }
 
+    /// Puts folders and game objects under one another.
+    fn link(&mut self, infos: Vec<NodeInfo>) {
+        let table = &self.table;
+        let instance = |object: usize| table.get(object).copied();
+        let infos: Vec<_> = infos.into_iter().filter(|info| instance(info.object as usize).is_some()).collect();
+        let by_object: HashMap<i32, u32> = infos.iter().zip(0..).map(|(info, node)| (info.object, node)).collect();
+        let parents: Vec<_> = infos.iter().map(|info| by_object.get(&info.parent).copied()).collect();
+        self.nodes = infos.into_iter().map(|info| {
+            let own = info.object as usize;
+            NodeData {
+                is_folder: info.is_folder,
+                instance: table[own],
+                components: table[own + 1..].iter().take(info.components).copied().collect(),
+                children: Vec::new(),
+                prefab: info.prefab,
+                guid: info.guid,
+            }
+        }).collect();
+        for (node, parent) in (0..).zip(parents) {
+            match parent {
+                Some(parent) => self.nodes[parent as usize].children.push(node),
+                None => self.tops.push(node),
+            }
+        }
+    }
+}
+
+/// Reads the blocks of objects of a file.
+struct Blocks<'a> {
+    types: &'a Types,
+    instances: Vec<Instance>,
+    values: Vec<Stored>,
+    /// Values read whose neighbours are still to come: those of one object or list are kept next to each other.
+    pending: Vec<Stored>,
+    /// How many more objects and values there can be. Each takes bytes of its own, but for structures without fields;
+    /// a broken file can have blocks and lists that lie over one another.
+    room: usize,
+    left: usize,
+}
+
+impl Blocks<'_> {
     /// Reads the block of objects at `start`; gives the ones its table names. Their and all indices kept are among the
     /// instances of the whole file. Offsets in a block count from its start, but fields are aligned in the whole file:
     /// a block starts at any even byte.
@@ -141,6 +184,8 @@ impl Objects {
         let table = table.collect::<Result<Vec<_>>>()?;
 
         let mut infos = file.fork_at(at(instance_offset)?)?;
+        self.take_room(instance_count as usize)?;
+        self.instances.reserve(instance_count as usize);
         for _ in 0..instance_count {
             let (id, crc) = (infos.u32()?, infos.u32()?);
             if version <= 3 {
@@ -155,6 +200,9 @@ impl Objects {
         let mut infos = file.fork_at(at(user_data_offset)?)?;
         for _ in 0..user_data_count {
             let instance = infos.u32()?;
+            if instance >= instance_count {
+                return Err(Error::NoSuchObject(instance.into()));
+            }
             infos.skip(4)?;
             let body = if version >= 16 {
                 Body::File(file.text_at(at(infos.u64()?)?)?)
@@ -163,9 +211,6 @@ impl Objects {
                 let embedded = self.read_block(file, at(infos.u64()?)?, depth + 1)?;
                 Body::Embedded(embedded.first().copied())
             };
-            if instance >= instance_count {
-                return Err(Error::NoSuchObject(instance.into()));
-            }
             let instance = &mut self.instances[(base + instance) as usize];
             // It is not read from here.
             (instance.body, instance.changed) = (body, false);
@@ -179,7 +224,10 @@ impl Objects {
             }
             // Each object starts where the one before ends: after one that cannot be read there is no telling where.
             let Some(kind) = instance.kind else { break };
-            let Ok(fields) = self.read_fields(&mut data, kind, base, instance_count, depth) else { break };
+            let Ok(fields) = self.read_fields(&mut data, kind, base, instance_count, depth) else {
+                self.pending.clear();
+                break;
+            };
             self.instances[index as usize].body = Body::Fields(fields);
         }
         // Blocks in this one come before its fields, so the last to say is the file's own.
@@ -191,10 +239,13 @@ impl Objects {
         if depth > MAX_DEPTH {
             return Err(Error::TooDeep);
         }
-        let types = Arc::clone(&self.types);
-        let fields = types.get(kind).fields.iter().map(|field| {
+        let first = self.pending.len();
+        let types = self.types;
+        for field in &types.get(kind).fields {
             if !field.array {
-                return self.read_value(data, field, base, count, depth);
+                let value = self.read_value(data, field, base, count, depth)?;
+                self.pending.push(value);
+                continue;
             }
             data.align(4)?;
             let length = data.u32()? as usize;
@@ -205,18 +256,28 @@ impl Objects {
             if length > 0 {
                 data.align(field.align)?;
             }
-            let elements = (0..length).map(|_| self.read_value(data, field, base, count, depth));
-            let elements = elements.collect::<Result<Vec<_>>>()?;
-            Ok(Stored::Array(self.keep(elements)))
-        });
-        let fields = fields.collect::<Result<Vec<_>>>()?;
-        Ok(self.keep(fields))
+            let elements = self.pending.len();
+            for _ in 0..length {
+                let value = self.read_value(data, field, base, count, depth)?;
+                self.pending.push(value);
+            }
+            let elements = self.keep(elements)?;
+            self.pending.push(Stored::Array(elements));
+        }
+        self.keep(first)
     }
 
-    fn keep(&mut self, values: Vec<Stored>) -> Range<u32> {
+    /// Moves the pending values from `first` on to where they stay, next to each other.
+    fn keep(&mut self, first: usize) -> Result<Range<u32>> {
+        self.take_room(self.pending.len() - first)?;
         let start = self.values.len() as u32;
-        self.values.extend(values);
-        start..self.values.len() as u32
+        self.values.extend(self.pending.drain(first..));
+        Ok(start..self.values.len() as u32)
+    }
+
+    fn take_room(&mut self, count: usize) -> Result<()> {
+        self.room = self.room.checked_sub(count).ok_or(Error::TooMany)?;
+        Ok(())
     }
 
     fn read_value(&mut self, data: &mut Reader, field: &Field, base: u32, count: u32, depth: usize) -> Result<Stored> {
@@ -264,32 +325,6 @@ impl Objects {
             Kind::Raw | Kind::Text | Kind::Ascii | Kind::Struct(_) => raw(),
         })
     }
-
-    /// Puts folders and game objects under one another.
-    fn link(&mut self, infos: Vec<NodeInfo>) {
-        let table = &self.table;
-        let instance = |object: usize| table.get(object).copied();
-        let infos: Vec<_> = infos.into_iter().filter(|info| instance(info.object as usize).is_some()).collect();
-        let by_object: HashMap<i32, u32> = infos.iter().zip(0..).map(|(info, node)| (info.object, node)).collect();
-        let parents: Vec<_> = infos.iter().map(|info| by_object.get(&info.parent).copied()).collect();
-        self.nodes = infos.into_iter().map(|info| {
-            let own = info.object as usize;
-            NodeData {
-                is_folder: info.is_folder,
-                instance: table[own],
-                components: (own + 1..=own + info.components).filter_map(instance).collect(),
-                children: Vec::new(),
-                prefab: info.prefab,
-                guid: info.guid,
-            }
-        }).collect();
-        for (node, parent) in (0..).zip(parents) {
-            match parent {
-                Some(parent) => self.nodes[parent as usize].children.push(node),
-                None => self.tops.push(node),
-            }
-        }
-    }
 }
 
 fn numbers(bytes: &[u8], scalar: Scalar, places: &[u8]) -> Option<Stored> {
@@ -310,23 +345,41 @@ fn numbers(bytes: &[u8], scalar: Scalar, places: &[u8]) -> Option<Stored> {
     Some(Stored::Numbers(places.iter().map(number).collect::<Option<_>>()?))
 }
 
-/// The game objects of a prefab, and where its objects are.
-fn prefab(mut reader: Reader, version: u32) -> Result<(Vec<NodeInfo>, u64)> {
-    // Up to this version there is no table of the user data in other files.
-    let has_user_data = version > 16;
-    reader.skip(4)?;
-    let count = reader.u32()?;
-    reader.skip(8 + if has_user_data { 8 + 24 } else { 16 })?;
-    let block = reader.u64()?;
+/// Where in a file the block of its objects is.
+pub(crate) fn block_of(data: &[u8], version: u32) -> Result<u64> {
+    let at = match data.get(..4) {
+        Some(USER_MAGIC) => 32,
+        Some(PREFAB_MAGIC) => prefab_header(version) - 8,
+        Some(SCENE_MAGIC) => scene_header(version) - 8,
+        _ => return Err(Error::UnknownKind),
+    };
+    Reader::new(data).fork_at(at)?.u64()
+}
+
+/// The size of a prefab's header, which ends with where its objects are. Up to version 16 there is no table of the user
+/// data in other files.
+fn prefab_header(version: u32) -> u64 {
+    if version > 16 { 56 } else { 40 }
+}
+
+/// The same of a scene's.
+fn scene_header(version: u32) -> u64 {
+    if version > 18 { 64 } else { 56 }
+}
+
+/// The game objects of a prefab.
+fn prefab(file: Reader, version: u32) -> Result<Vec<NodeInfo>> {
+    let count = file.fork_at(4)?.u32()?;
+    let mut reader = file.fork_at(prefab_header(version))?;
     let nodes = (0..count).map(|_| {
         let (object, parent, components) = (reader.i32()?, reader.i32()?, reader.u32()? as usize);
         Ok(NodeInfo { is_folder: false, object, parent, components, prefab: None, guid: None })
     });
-    Ok((nodes.collect::<Result<_>>()?, block))
+    nodes.collect()
 }
 
-/// The folders and game objects of a scene, and where its objects are.
-fn scene(mut reader: Reader, version: u32) -> Result<(Vec<NodeInfo>, u64)> {
+/// The folders and game objects of a scene.
+fn scene(mut reader: Reader, version: u32) -> Result<Vec<NodeInfo>> {
     let file = reader;
     reader.skip(4)?;
     let count = reader.u32()?;
@@ -337,10 +390,7 @@ fn scene(mut reader: Reader, version: u32) -> Result<(Vec<NodeInfo>, u64)> {
     let folders = reader.u64()?;
     reader.skip(8)?;
     let prefabs = reader.u64()?;
-    if version > 18 {
-        reader.skip(8)?;
-    }
-    let block = reader.u64()?;
+    let mut reader = file.fork_at(scene_header(version))?;
 
     let mut entries = file.fork_at(prefabs)?;
     let prefabs = (0..prefab_count).map(|_| {
@@ -373,5 +423,5 @@ fn scene(mut reader: Reader, version: u32) -> Result<(Vec<NodeInfo>, u64)> {
     });
     let mut nodes = folders.collect::<Result<Vec<_>>>()?;
     nodes.extend(objects);
-    Ok((nodes, block))
+    Ok(nodes)
 }

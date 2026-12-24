@@ -161,8 +161,7 @@ impl Resources<'_> {
         let mut input = self.a.slot_reader(r.node, r.slot).map_err(io::Error::other)?;
         let entry = &self.a.paks()[r.slot.pak as usize].entries()[r.slot.entry as usize];
         let mut data = Vec::new();
-        data.try_reserve_exact(crate::archive::payload_size(entry) as usize)
-            .map_err(io::Error::other)?;
+        data.reserve_exact(crate::archive::payload_size(entry).min(crate::inspect::MAX_AHEAD) as usize);
         let mut buf = vec![0; 128 << 10];
         loop {
             check(self.p)?;

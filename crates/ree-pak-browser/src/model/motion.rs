@@ -8,12 +8,11 @@ use ree_formats::{
     Detail, Skin,
     motion::{MotionList, Rig},
 };
+use rayon::prelude::*;
 use rustc_hash::FxHashMap;
 use std::{
     io::{self, Write},
     path::Path,
-    sync::{Mutex, atomic::{AtomicUsize, Ordering::Relaxed}},
-    thread,
 };
 
 /// The motions to export with a model: one of a file's, or all of them.
@@ -59,23 +58,10 @@ impl Archive {
 
     /// Every motion file but those without a motion, which are many: each is read to tell.
     fn find_motion_files(&self) -> Vec<NodeId> {
-        let nodes = self.tree().nodes.iter().enumerate();
-        let files: Vec<_> = nodes.filter(|(_, node)| !node.is_dir() && is_motion_file(&node.name)).map(|(id, _)| id as NodeId).collect();
-        let (next, found) = (AtomicUsize::new(0), Mutex::new(Vec::new()));
-        let workers = thread::available_parallelism().map_or(1, usize::from).min(8);
-        thread::scope(|scope| {
-            for _ in 0..workers {
-                scope.spawn(|| {
-                    while let Some(&file) = files.get(next.fetch_add(1, Relaxed)) {
-                        // One that cannot be read stays: opening it says so.
-                        if self.motion_list(file, &ExportProgress::default()).map_or(true, |list| !list.entries().is_empty()) {
-                            found.lock().unwrap().push(file);
-                        }
-                    }
-                });
-            }
-        });
-        found.into_inner().unwrap()
+        let nodes = self.tree().nodes.par_iter().enumerate();
+        let files = nodes.filter(|(_, node)| !node.is_dir() && is_motion_file(&node.name)).map(|(id, _)| id as NodeId);
+        // One that cannot be read stays: opening it says so.
+        files.filter(|&file| self.motion_list(file, &ExportProgress::default()).map_or(true, |list| !list.entries().is_empty())).collect()
     }
 
     pub fn motions(&self, model: NodeId, file: NodeId, p: &ExportProgress) -> io::Result<Motions> {
@@ -84,7 +70,7 @@ impl Archive {
         Ok(Motions { list, rig: Rig::new(&geometry.bones), skins: geometry.meshes.into_iter().map(|mesh| mesh.skin).collect() })
     }
 
-    pub(super) fn motion_list(&self, file: NodeId, p: &ExportProgress) -> io::Result<MotionList> {
+    pub(crate) fn motion_list(&self, file: NodeId, p: &ExportProgress) -> io::Result<MotionList> {
         let slot = self.tree().node(file).and_then(|node| node.slot()).ok_or_else(|| io::Error::other("Missing motion file"))?;
         let resources = Resources { a: self, p, preferred: slot.pak, dirs: FxHashMap::default() };
         MotionList::read(resources.bytes(super::Resource { node: file, slot, version: 0 })?).map_err(io::Error::other)

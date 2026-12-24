@@ -71,7 +71,7 @@ impl MotionList {
             let mut pointers = file.fork_at(file.fork_at(16)?.read_u64()?)?;
             for _ in 0..count {
                 let offset = pointers.read_u64()?;
-                if offset != 0 && file.fork_at(offset + 4)?.read_bytes(4)? == MOTION_MAGIC {
+                if offset != 0 && file.tail(offset)?.fork_at(4)?.read_bytes(4)? == MOTION_MAGIC {
                     offsets.push(offset);
                 }
             }
@@ -123,8 +123,9 @@ impl MotionList {
             // The tracks a channel has follow each other.
             let mut next = |part: u8| {
                 (parts & part != 0).then(|| {
-                    at += size;
-                    at - size
+                    let own = at;
+                    at = at.saturating_add(size);
+                    own
                 })
             };
             channel.translation = next(1).map(|at| Track::read(&file, at, header.version)).transpose()?;

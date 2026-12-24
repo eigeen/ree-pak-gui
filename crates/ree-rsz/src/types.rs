@@ -87,6 +87,19 @@ impl Types {
         &self.types[index as usize]
     }
 
+    pub(crate) fn len(&self) -> usize {
+        self.types.len()
+    }
+
+    /// The numbers files know types by, with their indices.
+    pub(crate) fn ids(&self) -> impl Iterator<Item = (u32, u32)> {
+        self.by_id.iter().map(|(&id, &index)| (id, index))
+    }
+
+    pub(crate) fn enums(&self) -> &[Enum] {
+        &self.enums
+    }
+
     pub(crate) fn enumeration(&self, index: u32) -> &Enum {
         &self.enums[index as usize]
     }

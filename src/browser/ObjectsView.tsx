@@ -23,6 +23,8 @@ const MARKS = 40_000;
 /** The lines with marks before the first in view, and how often to see where a long text is scrolled to. */
 const MARKED_BEFORE = 4000;
 const FOLLOW = 120;
+/** GUIDs looked for at once by what their messages say. */
+const SAYING = 1000;
 /** The most folds the editor takes; more fold by their indentation. */
 const FOLDS = 250_000;
 /** How long a line gone to stands out. */
@@ -55,7 +57,7 @@ const GUID_PART = /^[\da-f\\-]{4,}$/i;
 const range = (mark: ObjectMark) => ({ start: { line: mark.line, column: mark.start }, end: { line: mark.line, column: mark.end } });
 
 /** A file goes by its name, unless what is searched for is in its folders: then it shows where. */
-function decorate(mark: ObjectMark, searched: RegExp | null): EditorDecoration {
+function decorate(mark: ObjectMark, searched: RegExp | null, saying: ReadonlySet<number>): EditorDecoration {
   const out = { range: range(mark), class: MARK_CLASS[mark.kind] };
   if (mark.target == null) return out;
   const isPath = mark.kind === "file" || mark.kind === "missing";
@@ -64,7 +66,7 @@ function decorate(mark: ObjectMark, searched: RegExp | null): EditorDecoration {
   if (mark.kind === "message" && searched && !searched.test(name) && GUID_PART.test(searched.source)) return out;
   if (searched && name !== mark.target && searched.test(mark.target) && !searched.test(name)) return out;
   const label = `${name}${mark.kind === "shared" ? `  ×${formatCount(mark.others)}` : (LEADS[mark.kind] ?? "")}`;
-  return { ...out, label, labelClass: searched?.test(name) ? FOUND_CLASS : mark.kind === "missing" ? MISSING_CLASS : LINK_CLASS };
+  return { ...out, label, labelClass: searched?.test(name) || (mark.kind === "message" && saying.has(mark.line)) ? FOUND_CLASS : mark.kind === "missing" ? MISSING_CLASS : LINK_CLASS };
 }
 
 /** What a file's objects are written as. */
@@ -163,9 +165,15 @@ function ObjectsText(props: { written: Written; view: FileViewState; query: stri
     return { from, to, marks };
   };
   const marked = signal(untracked(() => markFrom(Math.max(0, left.line - MARKED_BEFORE))));
+  /** The GUIDs that show as a message with the words searched for: the text has only the GUID. */
+  const saying = computed(() => {
+    void marked();
+    return source.saying(props.query, SAYING);
+  });
   const decorations = computed(() => {
     const searched = props.query.trim() ? new RegExp(pattern(props.query), "i") : null;
-    return [...props.written.doubts, ...marked().marks.map((mark) => decorate(mark, searched))];
+    const lines = new Set(saying().lines);
+    return [...props.written.doubts, ...marked().marks.map((mark) => decorate(mark, searched, lines))];
   });
   // GUIDs become links once it is known where they lead.
   effect(() => {
@@ -199,8 +207,8 @@ function ObjectsText(props: { written: Written; view: FileViewState; query: stri
   const shown = signal(false);
   let hiding: ReturnType<typeof setTimeout> | undefined;
   const goToLine = (line: number) => {
-    editor.goToLine(line);
     shown.set(true);
+    editor.goToLine(line);
     clearTimeout(hiding);
     hiding = setTimeout(() => shown.set(false), SHOWN);
   };
@@ -301,11 +309,11 @@ function ObjectsText(props: { written: Written; view: FileViewState; query: stri
         scrollBeyondLastLine={false}
         foldRanges={ranges.length > FOLDS ? null : ranges}
         decorations={decorations()}
-        search={props.query.trim() ? { query: pattern(props.query), regex: true } : null}
+        search={props.query.trim() ? { query: [pattern(props.query), ...saying().guids].join("|"), regex: true } : null}
         onSearchChange={({ result }) => props.onResult(result)}
         onFoldChange={({ folds }) => {
-          // The first is what the text starts with.
-          if (left.folds ? folds.length !== left.folds.length : folds.length !== folded.length) keepActive();
+          // The first is what the text starts with, and a line gone to unfolds what it is in.
+          if (!untracked(shown) && (left.folds ? folds.length !== left.folds.length : folds.length !== folded.length)) keepActive();
           left.folds = folds;
         }}
         onHover={({ position, pageBounds }) => {

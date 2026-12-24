@@ -18,6 +18,7 @@
 //! The layouts follow RE-Engine-Lib (https://github.com/kagenocookie/RE-Engine-Lib, MIT) and REasy
 //! (https://github.com/seifhassine/REasy, MIT).
 mod enums;
+mod names;
 mod objects;
 mod reader;
 #[cfg(test)]
@@ -25,6 +26,7 @@ mod tests;
 mod types;
 mod view;
 
+pub use names::Names;
 pub use objects::{Objects, holds_objects};
 pub use reader::Error;
 pub use types::Types;

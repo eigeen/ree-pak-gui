@@ -11,7 +11,7 @@ use std::{
 
 use ree_rsz::{Array, Fields, Node, Object, Objects, State, Value};
 
-use super::{hex, number, widen};
+use super::{MAX_DEPTH, TOO_DEEP, hex, number, widen};
 
 /// Writes `objects`: the one of user data, or the list of a scene's or a prefab's folders and game objects.
 pub fn write_json(objects: &Objects, out: &mut impl Write) -> io::Result<()> {
@@ -76,6 +76,9 @@ impl<'a, W: Write> Writer<'a, W> {
 
     /// The members `content` writes, each through `key`.
     fn members(&mut self, content: impl FnOnce(&mut Self, &mut bool) -> io::Result<()>) -> io::Result<()> {
+        if self.depth >= MAX_DEPTH {
+            return Err(io::Error::other(TOO_DEEP));
+        }
         write!(self.out, "{{")?;
         self.depth += 1;
         let mut has_any = false;
@@ -226,6 +229,7 @@ impl<'a, W: Write> Writer<'a, W> {
     }
 
     fn array(&mut self, array: Array<'a>) -> io::Result<()> {
-        self.list(array.indices().zip(array.iter()).collect::<Vec<_>>().into_iter(), |writer, (index, value)| writer.value(index, value))
+        let objects = self.objects;
+        self.list(array.indices(), |writer, index| writer.value(index, objects.value(index)))
     }
 }

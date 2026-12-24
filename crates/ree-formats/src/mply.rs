@@ -210,7 +210,7 @@ pub fn read(data: &[u8], file_version: u32, detail: Detail) -> ParseResult<Previ
     names.truncate(names.len().saturating_sub(header.bone_count(&file)?));
 
     // Behind a pointer, two corners with small fields and the level bits come the levels' offsets.
-    let level = file.fork_at(header.layout + 40)?.read_u32()?;
+    let level = file.fork_at(header.layout.saturating_add(40))?.read_u32()?;
     let data = file.tail(header.clusters)?;
     let mut offsets = data.fork_at(level.into())?;
     let mut clusters = (0..offsets.read_u32()?)

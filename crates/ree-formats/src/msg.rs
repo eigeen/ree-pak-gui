@@ -25,7 +25,12 @@ pub struct Message {
 }
 
 impl MsgFile {
-    pub fn read(mut data: Vec<u8>) -> ParseResult<Self> {
+    pub fn read(data: Vec<u8>) -> ParseResult<Self> {
+        Self::read_if(data, |_| true).map(Option::unwrap_or_default)
+    }
+
+    /// `None` when `is_wanted` does not take the file's bytes, given with their text no longer scrambled.
+    pub fn read_if(mut data: Vec<u8>, is_wanted: impl FnOnce(&[u8]) -> bool) -> ParseResult<Option<Self>> {
         let file = Reader::new(&data);
         let version = file.fork_at(0)?.read_u32()?;
         if file.fork_at(4)?.read_bytes(4)? != MSG_MAGIC {
@@ -49,6 +54,9 @@ impl MsgFile {
                 before = stored;
             }
         }
+        if !is_wanted(&data) {
+            return Ok(None);
+        }
         let file = Reader::new(&data);
         let mut r = file.fork_at(languages_at)?;
         let languages = (0..languages).map(|_| r.read_u32()).collect::<ParseResult<Vec<_>>>()?;
@@ -66,6 +74,6 @@ impl MsgFile {
                 Ok(Message { id, name, texts })
             })
             .collect::<ParseResult<_>>()?;
-        Ok(Self { languages, messages })
+        Ok(Some(Self { languages, messages }))
     }
 }

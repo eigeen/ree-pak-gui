@@ -189,6 +189,21 @@ tabs:
 quick:
   label: Find files by name
   empty: No matching files
+textSearch:
+  label: Search in files
+  openKey: Search in files (Ctrl+Shift+F)
+  close: Close search
+  scope: Where to search
+  in:
+    all: All
+    messages: Text
+    values: Values
+    names: Names
+  found: "%{count} in %{files} files"
+  running: "Searching %{percent}%"
+  more: Too many to list all
+  type: Type
+  open: Open in a tab
 viewer:
   label: Viewer
   open: Open

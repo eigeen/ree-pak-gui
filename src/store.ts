@@ -1,7 +1,7 @@
 // The app's state: the open archive and where the browser is in it. Rust owns the archive, its listings and their
 // selections; this module owns the screen state (place, history, filter, sort), mirrors the selection's count, and
 // holds the functions that change them. A place is what the listing shows: a folder, one pak's files, or a search.
-import { batch, Clipboard, signal, Storage } from "nsh";
+import { batch, Clipboard, signal, Storage, untracked } from "nsh";
 import {
   Archive,
   Desktop,
@@ -28,6 +28,7 @@ import {
 import { settings, updateSettings } from "./settings/store";
 import { checkListUpdate, clearListState, currentGame, getList, planList, takeListUpdate } from "./lists";
 import { clearLinks, closeUses } from "./links";
+import { clearTextSearch, setSearchWords } from "./textSearch";
 import { cancelTypes, getTypes, typesError, typesUrl } from "./types";
 import { activeTab, addTab, allTabs, carryTabs, clearTabs, isFull, keepActive, memoryOf, noteRecent, reopenTab, setFull, showFile } from "./tabs";
 
@@ -91,6 +92,20 @@ const chosenViews = signal(new Map<string, ViewMode>());
 /** Set while a folder opens or closes in place: the next listing keeps the scroll, and the keyboard cursor follows the
  * selection only when asked (the arrow keys, or a selection that passed to the folder closed around it). */
 let reshape: { follow: boolean } | null = null;
+
+/** The search of what the files hold has the place of the listing. */
+const textSearching = signal(false);
+export const isTextSearching = () => textSearching();
+/** Moves when the search is asked for, on screen or not. */
+export const searchAsked = signal(0);
+export function openSearch(open: boolean) {
+  if (open && archive() == null) return;
+  if (open) {
+    setFull(false);
+    searchAsked.set(untracked(searchAsked) + 1);
+  }
+  textSearching.set(open);
+}
 
 export const currentArchive = () => archive();
 export const isOpening = () => opening();
@@ -196,6 +211,7 @@ function show(next: Archive, node: number, target: Place = { folder: node }) {
   jumped = false;
   focusMemory.clear();
   clearLinks();
+  clearTextSearch();
   const before = archive();
   batch(() => {
     if (before) carryTabs(before, next);
@@ -278,8 +294,11 @@ export function closeArchive() {
   clearListState();
   clearLinks();
   closeUses();
+  clearTextSearch();
+  setSearchWords("");
   filtering = null;
   batch(() => {
+    textSearching.set(false);
     clearTabs();
     expansions.set(new Map());
     autoViews.set(new Map());
@@ -300,6 +319,7 @@ function moveTo(next: Place, focus: number | null) {
   if (from != null && first != null) focusMemory.set(from, first);
   endTextFilter();
   batch(() => {
+    textSearching.set(false);
     place.set(next);
     filter.set(null);
     setListing(null);
@@ -390,13 +410,25 @@ export function openBehind(node: number) {
   addTab(file, true);
 }
 
-/** Goes to a place in a file, on screen or not. */
-export function goToTarget(target: LinkTarget, behind = false) {
+/** Has a file show a place in it the next time it is on screen. */
+function aim(target: LinkTarget) {
   const memory = memoryOf(target.path);
   memory.landing = target;
   memory.mode = "content";
   // A search could leave the message out.
   if (target.kind === "message") memory.query = "";
+}
+
+/** Shows a place in a file in the temporary tab, as going through a list of places does. */
+export function lookAtTarget(target: LinkTarget) {
+  aim(target);
+  if (activeTab()?.path === target.path) landed.set(landed() + 1);
+  else lookAt(target.node);
+}
+
+/** Goes to a place in a file, on screen or not. */
+export function goToTarget(target: LinkTarget, behind = false) {
+  aim(target);
   if (activeTab()?.path === target.path) {
     rememberLine();
     landed.set(landed() + 1);
@@ -473,6 +505,7 @@ export function reveal(node: number) {
     return;
   }
   setFull(false);
+  textSearching.set(false);
   const parent = current.parent(node) ?? current.root;
   if (parent !== currentFolder()) {
     go({ folder: parent }, node);
@@ -532,6 +565,7 @@ export function setSearchOptions(options: SearchOptions) {
 /** Narrows the folder on screen to what `text` matches, keeping its tree; empty text ends the filter. A filter starts
  * from the folders open now and gives them back when it ends. */
 function setTextFilter(text: string) {
+  textSearching.set(false);
   if (text === "") {
     endTextFilter();
     return;

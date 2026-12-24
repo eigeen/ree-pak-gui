@@ -178,55 +178,73 @@ fn trim_zeros(digits: &[u8]) -> &[u8] {
 /// Builds a [`Tree`] from file paths; paths may arrive in any order.
 pub(crate) struct TreeBuilder {
     nodes: Vec<Node>,
-    lookup: FxHashMap<(NodeId, Box<str>), Siblings>,
-}
-
-#[derive(Clone, Copy, Default)]
-struct Siblings {
-    dir: Option<NodeId>,
-    file: Option<NodeId>,
+    // By their paths in lower case, as the game takes them.
+    dirs: FxHashMap<Box<str>, NodeId>,
+    files: FxHashMap<Box<str>, NodeId>,
+    /// The path at hand in lower case.
+    lower: String,
 }
 
 impl TreeBuilder {
-    pub fn new() -> Self {
+    pub fn with_capacity(files: usize) -> Self {
         let root = Node {
             name: "".into(),
             parent: ROOT,
             kind: NodeKind::Dir { children: Vec::new(), file_count: 0, size: 0 },
         };
-        Self { nodes: vec![root], lookup: FxHashMap::default() }
+        let mut nodes = Vec::with_capacity(files + 1);
+        nodes.push(root);
+        Self { nodes, dirs: FxHashMap::from_iter([("".into(), ROOT)]), files: FxHashMap::with_capacity_and_hasher(files, Default::default()), lower: String::new() }
     }
 
     pub fn insert_file(&mut self, path: &str, slot: FileSlot, size: u64, named: bool) -> NodeId {
-        let mut parts = path.split(['/', '\\']).filter(|part| !part.is_empty()).peekable();
-        let mut dir = ROOT;
-        loop {
-            let part = parts.next().unwrap_or_default();
-            let key = (dir, part.to_ascii_lowercase().into_boxed_str());
-            let mut same = self.lookup.get(&key).copied().unwrap_or_default();
-            if parts.peek().is_none() {
-                if let Some(id) = same.file {
-                    let node = &mut self.nodes[id as usize];
-                    let old = node.slot().expect("file node");
-                    if (slot.pak, slot.entry) > (old.pak, old.entry) {
-                        node.name = part.into();
-                        node.kind = NodeKind::File { slot, size, named };
-                    }
-                    return id;
-                }
-                let id = self.push(dir, part, NodeKind::File { slot, size, named });
-                same.file = Some(id);
-                self.lookup.insert(key, same);
-                return id;
-            }
-            if let Some(id) = same.dir {
-                dir = id;
-                continue;
-            }
-            dir = self.push(dir, part, NodeKind::Dir { children: Vec::new(), file_count: 0, size: 0 });
-            same.dir = Some(dir);
-            self.lookup.insert(key, same);
+        let parts = || path.split(['/', '\\']).filter(|part| !part.is_empty());
+        let mut lower = std::mem::take(&mut self.lower);
+        lower.clear();
+        for part in parts() {
+            lower.push('/');
+            lower.push_str(part);
         }
+        lower.make_ascii_lowercase();
+        let name = parts().next_back().unwrap_or_default();
+        let dir_path = &lower[..lower.rfind('/').unwrap_or(0)];
+        let id = if let Some(&id) = self.files.get(&*lower) {
+            let node = &mut self.nodes[id as usize];
+            let old = node.slot().expect("file node");
+            if (slot.pak, slot.entry) > (old.pak, old.entry) {
+                node.name = name.into();
+                node.kind = NodeKind::File { slot, size, named };
+            }
+            id
+        } else {
+            let dir = match self.dirs.get(dir_path) {
+                Some(&dir) => dir,
+                None => self.insert_dir(dir_path, parts()),
+            };
+            let id = self.push(dir, name, NodeKind::File { slot, size, named });
+            self.files.insert(lower.as_str().into(), id);
+            id
+        };
+        self.lower = lower;
+        id
+    }
+
+    /// The folder at `path`, in lower case, made with those above it by the names in `parts`.
+    fn insert_dir<'a>(&mut self, path: &str, parts: impl Iterator<Item = &'a str>) -> NodeId {
+        let (mut dir, mut end) = (ROOT, 0);
+        for part in parts {
+            end += 1 + part.len();
+            let Some(own) = path.get(..end) else { break };
+            dir = match self.dirs.get(own) {
+                Some(&known) => known,
+                None => {
+                    let made = self.push(dir, part, NodeKind::Dir { children: Vec::new(), file_count: 0, size: 0 });
+                    self.dirs.insert(own.into(), made);
+                    made
+                }
+            };
+        }
+        dir
     }
 
     fn push(&mut self, parent: NodeId, name: &str, kind: NodeKind) -> NodeId {
@@ -248,7 +266,7 @@ impl TreeBuilder {
             };
             if let NodeKind::Dir { file_count, size: total, .. } = &mut self.nodes[parent as usize].kind {
                 *file_count += files;
-                *total += size;
+                *total = total.saturating_add(size);
             }
         }
         Tree { nodes: self.nodes }
@@ -264,7 +282,7 @@ mod tests {
     }
 
     fn sample() -> Tree {
-        let mut builder = TreeBuilder::new();
+        let mut builder = TreeBuilder::with_capacity(4);
         builder.insert_file("natives/STM/ui/icon10.tex.241106027", slot(1), 300, true);
         builder.insert_file("natives/STM/ui/icon2.tex.241106027", slot(0), 100, true);
         builder.insert_file("natives/STM/ui/text.msg.23", slot(0), 50, true);
@@ -289,7 +307,7 @@ mod tests {
 
     #[test]
     fn case_variants_share_a_directory_and_later_files_win() {
-        let mut builder = TreeBuilder::new();
+        let mut builder = TreeBuilder::with_capacity(4);
         let updated = builder.insert_file("natives/STM/UI/Logo.bin", slot(0), 7, true);
         builder.insert_file("Natives/stm/ui/LOGO.bin", slot(2), 12, true);
         builder.insert_file("NATIVES/stm/ui/Logo.bin", slot(1), 5, true);

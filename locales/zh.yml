@@ -189,6 +189,21 @@ tabs:
 quick:
   label: 按文件名查找
   empty: 没有匹配的文件
+textSearch:
+  label: 搜索文件内容
+  openKey: 搜索文件内容（Ctrl+Shift+F）
+  close: 关闭搜索
+  scope: 搜索范围
+  in:
+    all: 全部
+    messages: 文本
+    values: 值
+    names: 名称
+  found: "%{count} 处，%{files} 个文件"
+  running: "正在搜索 %{percent}%"
+  more: 结果过多，未全部列出
+  type: 类型
+  open: 在标签页中打开
 viewer:
   label: 查看
   open: 打开

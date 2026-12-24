@@ -337,7 +337,6 @@ impl Archive {
         Some(conflicts)
     }
 
-    /// Keeps only a directory index and archive location per job, regardless of path length.
     /// The picked nodes less those inside a picked folder, which brings them along: a folder opened in place can be
     /// selected together with some of its files, and each file goes out once, where its folder puts it.
     pub(crate) fn outermost(&self, nodes: impl IntoIterator<Item = NodeId>) -> Vec<NodeId> {
@@ -437,7 +436,7 @@ impl Archive {
         }
         let (pak, offset) = self.disk_order(*slot);
         plan.jobs.push(Job { offset, pak, node: id, directory });
-        plan.bytes += size;
+        plan.bytes = plan.bytes.saturating_add(*size);
         // The destination's top takes picks from any folder (a search's, an outline's), which may share a name.
         if directory == 0 || options.format != ExportFormat::Raw || paths::can_alias(&node.name) {
             plan.alias_directories.insert(directory);

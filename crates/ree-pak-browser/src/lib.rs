@@ -18,6 +18,7 @@ mod query;
 pub mod output;
 pub mod repack;
 mod selection;
+pub mod search;
 pub mod sound;
 mod streaming;
 mod texture;

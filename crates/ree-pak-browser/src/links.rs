@@ -14,7 +14,7 @@ use rustc_hash::FxHashSet;
 use crate::{Archive, ExportProgress, NodeId, contents::is_objects_name, file_kind, objects::Text};
 
 /// Threads that read, so that the app stays quick meanwhile.
-const WORKERS: usize = 8;
+pub(crate) const WORKERS: usize = 8;
 
 /// Where in a file a GUID is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -25,6 +25,8 @@ pub enum Place {
     Node(u32),
     /// The message with this number, whose own it is.
     Message(u32),
+    /// The object with this number, see [`Objects::object`], as a whole.
+    Object(u32),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -182,8 +184,8 @@ impl Archive {
         MsgFile::read(self.whole(file)?).map_err(io::Error::other)
     }
 
-    fn whole(&self, file: NodeId) -> io::Result<Vec<u8>> {
-        let mut data = Vec::with_capacity(self.tree().get(file).size() as usize);
+    pub(crate) fn whole(&self, file: NodeId) -> io::Result<Vec<u8>> {
+        let mut data = Vec::with_capacity(self.tree().get(file).size().min(crate::inspect::MAX_AHEAD) as usize);
         self.reader(file).map_err(io::Error::other)?.read_to_end(&mut data)?;
         Ok(data)
     }
@@ -194,7 +196,7 @@ impl Archive {
     }
 }
 
-fn is_messages(name: &str) -> bool {
+pub(crate) fn is_messages(name: &str) -> bool {
     file_kind(name).eq_ignore_ascii_case("msg")
 }
 

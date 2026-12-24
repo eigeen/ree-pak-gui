@@ -49,6 +49,8 @@ pub enum LinkPlace {
     /// A game object.
     Node,
     Message,
+    /// An object as a whole.
+    Object,
 }
 
 fn kind_of(place: Place) -> (LinkPlace, u32) {
@@ -56,6 +58,7 @@ fn kind_of(place: Place) -> (LinkPlace, u32) {
         Place::Value(index) => (LinkPlace::Value, index),
         Place::Node(index) => (LinkPlace::Node, index),
         Place::Message(index) => (LinkPlace::Message, index),
+        Place::Object(index) => (LinkPlace::Object, index),
     }
 }
 
@@ -71,8 +74,12 @@ pub struct LinkTarget {
 
 impl LinkTarget {
     fn new(archive: &browser::Archive, one: &links::Use) -> Self {
-        let (kind, index) = kind_of(one.place);
-        Self { node: one.file, path: archive.path(one.file), kind, index }
+        Self::at(archive, one.file, one.place)
+    }
+
+    pub(super) fn at(archive: &browser::Archive, node: u32, place: Place) -> Self {
+        let (kind, index) = kind_of(place);
+        Self { node, path: archive.path(node), kind, index }
     }
 
     pub(super) fn place(&self) -> Place {
@@ -80,6 +87,7 @@ impl LinkTarget {
             LinkPlace::Value => Place::Value(self.index),
             LinkPlace::Node => Place::Node(self.index),
             LinkPlace::Message => Place::Message(self.index),
+            LinkPlace::Object => Place::Object(self.index),
         }
     }
 }
@@ -292,6 +300,11 @@ impl Connected {
             }
         }
         Self { links, known, languages }
+    }
+
+    /// The message `guid` is of.
+    pub fn message(&self, guid: Guid) -> Option<&MessageText> {
+        self.known.get(&guid)?.message.as_ref()
     }
 
     pub fn is_of(&self, links: &Arc<links::Links>, languages: &[u32]) -> bool {

@@ -233,7 +233,7 @@ impl MaterialHeader {
                 r.skip(8)?; // hashes of the name
                 let [first, second] = [r.read_u32()?, r.read_u32()?];
                 let (offset, count) = if file_version >= 13 { (first, second & 0xffff) } else { (second, first) };
-                let mut values = file.fork_at(self.params_offset + u64::from(offset))?;
+                let mut values = file.fork_at(self.params_offset.saturating_add(offset.into()))?;
                 Ok(Parameter { name, values: (0..count).map(|_| values.read_f32()).collect::<ParseResult<_>>()? })
             })
             .collect()
