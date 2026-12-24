@@ -17,7 +17,7 @@ import { Letters, Sliders } from "../ui/glyphs";
 import { FontsPane } from "./FontsPane";
 import { Group, Choice, Row } from "./parts";
 import { settings, updateSettings, ZOOMS, type Appearance, type Language, type OtherPartsChoice } from "./store";
-import { checkForUpdates } from "../update";
+import { checked, checkForUpdates } from "../update";
 import { DIALOG, dialogShadow, VEIL } from "../ui/chrome";
 import { glides } from "../ui/motion";
 import { ToolbarButton } from "../ui/toolbar";
@@ -324,8 +324,8 @@ function AboutPane() {
         </If>
       </View>
       <Group>
-        <Row label={t("settings.updates")}>
-          <Button size="sm" variant="outline" onPress={checkForUpdates}>
+        <Row label={t("settings.updates")} detail={checked() ? t(`update.${checked()!}`) : undefined}>
+          <Button size="sm" variant="outline" disabled={checked() === "checking"} onPress={() => void checkForUpdates()}>
             {t("settings.checkForUpdates")}
           </Button>
         </Row>

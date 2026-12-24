@@ -34,6 +34,8 @@ export interface Settings {
   otherParts: OtherPartsChoice;
   /** The sidebar lists the game's categories under their title. */
   categoriesOpen: boolean;
+  /** The version the user does not want to be asked about again at startup. */
+  skippedUpdate: string | null;
 }
 
 const KEY = "settings";
@@ -52,6 +54,7 @@ const DEFAULTS: Settings = {
   bookmarks: {},
   otherParts: "ask",
   categoriesOpen: false,
+  skippedUpdate: null,
 };
 
 const current = signal<Settings>(DEFAULTS);

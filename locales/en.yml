@@ -269,6 +269,26 @@ settings:
   locationMissing: "%{folder} is not available; using the default location for now"
   openStorage: Open
   openFolder: Open folder
+update:
+  label: Software update
+  title: "Version %{version} is available"
+  current: "You have version %{version}"
+  skip: Skip This Version
+  later: Later
+  download: Download
+  openPage: Open Download Page
+  progress: Download progress
+  cancel: Cancel
+  ready: Downloaded
+  installing: Installing…
+  onQuit: Install on Quit
+  restart: Install and Restart
+  failed: "Update failed: %{reason}"
+  close: Close
+  retry: Try Again
+  checking: Checking…
+  checkFailed: Could not check for updates
+  upToDate: Up to date
 fonts:
   size: Size
   smaller: Smaller

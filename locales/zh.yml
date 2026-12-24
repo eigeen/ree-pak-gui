@@ -269,6 +269,26 @@ settings:
   locationMissing: "找不到 %{folder}，本次使用默认位置"
   openStorage: 打开
   openFolder: 打开文件夹
+update:
+  label: 软件更新
+  title: "新版本 %{version} 可用"
+  current: "当前版本 %{version}"
+  skip: 跳过此版本
+  later: 稍后
+  download: 下载更新
+  openPage: 打开下载页
+  progress: 下载进度
+  cancel: 取消
+  ready: 已下载
+  installing: 正在安装…
+  onQuit: 退出时安装
+  restart: 安装并重启
+  failed: "更新失败：%{reason}"
+  close: 关闭
+  retry: 重试
+  checking: 正在检查…
+  checkFailed: 检查更新失败
+  upToDate: 已是最新版本
 fonts:
   size: 字号
   smaller: 减小字号

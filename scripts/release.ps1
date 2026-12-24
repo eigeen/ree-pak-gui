@@ -33,21 +33,27 @@ if (Test-Path $builtSetup) { Move-Item $builtSetup $setup }
 elseif ($env:GITHUB_ACTIONS) { throw 'no installer: Inno Setup 6 is not installed' }
 else { Write-Warning 'no installer: Inno Setup 6 is not installed'; $setup = $null }
 
-# What changed: this version's section of CHANGELOG.md.
-$notes = Join-Path $out 'notes.md'
-$changelog = Get-Content -Raw CHANGELOG.md
-$section = [regex]::Match($changelog, '(?ms)^## ' + [regex]::Escape($tag) + '\s*$(.*?)(?=^## |\z)')
-$body = if ($section.Success) { $section.Groups[1].Value.Trim() } else { $tag }
-[IO.File]::WriteAllText($notes, "$body`n")
+# What changed, in each language: this version's section of its changelog. The release's page has both.
+function Get-Notes([string]$Changelog, [string]$File) {
+    $section = [regex]::Match((Get-Content -Raw $Changelog), '(?ms)^## ' + [regex]::Escape($tag) + '\s*$(.*?)(?=^## |\z)')
+    if (-not $section.Success) { throw "$Changelog has no section $tag" }
+    $text = $section.Groups[1].Value.Trim()
+    $path = Join-Path $out $File
+    [IO.File]::WriteAllText($path, "$text`n")
+    $path
+}
+$en = Get-Notes CHANGELOG.md 'notes.md'
+$zh = Get-Notes CHANGELOG.zh-CN.md 'notes-zh.md'
+[IO.File]::WriteAllText((Join-Path $out 'release.md'), "$([IO.File]::ReadAllText($zh))`n---`n`n$([IO.File]::ReadAllText($en))")
 
 Invoke-Checked {
-    nsh update-manifest $app --notes $notes -o $out `
+    nsh update-manifest $app --notes $en --notes "zh=$zh" -o $out `
         --base-url "https://github.com/eigeen/ree-pak-gui/releases/download/$tag"
 }
 
 Remove-Item -Recurse -Force $staging
 
-$files = @($setup, $app, (Join-Path $out 'latest.json')) | Where-Object { $_ }
+$files = @($setup, $app, (Join-Path $out 'latest.json'), (Join-Path $out 'notes.zh.md')) | Where-Object { $_ }
 Write-Host "eigeen/ree-pak-gui $tag`n  $($files -join "`n  ")"
 if ($env:GITHUB_OUTPUT) {
     @("version=$version", 'files<<FILES') + $files + 'FILES' | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append

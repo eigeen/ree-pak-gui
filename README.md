@@ -26,7 +26,7 @@ Windows 10 1809 or later. For Linux and macOS, use [0.6](https://github.com/eige
 
 ![A list of objects as a table](docs/img/table.webp)
 
-See the [changelog](CHANGELOG.md) for what each version brings.
+See the [changelog](CHANGELOG.md) ([中文](CHANGELOG.zh-CN.md)) for what each version brings.
 
 ## Building
 
@@ -40,6 +40,8 @@ nsh run
 [docs/release.md](docs/release.md) describes how a release is made.
 
 ## Credits
+
+Licenses of included work are in [NOTICE](NOTICE).
 
 - [Ekey/REE.PAK.Tool](https://github.com/Ekey/REE.PAK.Tool) - The original algorithm of PAK file format by Ekey.
 - [bnnm/wwiser](https://github.com/bnnm/wwiser) - Wwise Bank file format specification.

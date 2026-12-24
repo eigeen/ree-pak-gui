@@ -83,6 +83,6 @@ jobs:
           tag_name: ${{ github.ref_name }}
           name: ${{ github.ref_name }}
           draft: true
-          body_path: dist/notes.md
+          body_path: dist/release.md
           files: ${{ steps.package.outputs.files }}
           fail_on_unmatched_files: true

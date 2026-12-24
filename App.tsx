@@ -15,6 +15,7 @@ import { DEFAULT_SIZES, fontOf } from "./src/settings/fonts";
 import { loadSettings, settings, zoomBy } from "./src/settings/store";
 import { currentArchive } from "./src/store";
 import { checkForUpdatesQuietly } from "./src/update";
+import { UpdateDialog } from "./src/UpdateDialog";
 import { Welcome } from "./src/Welcome";
 import { scrollbars } from "./src/ui/scrollbars";
 
@@ -38,6 +39,7 @@ function App() {
       <PackDialog />
       <OtherPartsDialog />
       <ConflictDialog />
+      <UpdateDialog />
       <If when={currentArchive()} else={<Welcome />}>
         <Browser />
       </If>
@@ -52,15 +54,15 @@ if (lostStorage) console.warn("storage: chosen folder not found, using the defau
 // The list control reports a failure when a folder is opened; nothing to show before that.
 loadLists().catch(() => {});
 Scrollbar.setTheme(scrollbars);
-checkForUpdatesQuietly();
 
 // The saved appearance and language apply before the first frame.
 loadSettings()
   .catch((error) => console.error("settings: not loaded", error))
-  .finally(() =>
+  .finally(() => {
     mount(() => (
       <Window id="main" {...WINDOW}>
         {App}
       </Window>
-    )),
-  );
+    ));
+    void checkForUpdatesQuietly();
+  });

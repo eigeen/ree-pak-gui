@@ -1,6 +1,7 @@
 # Releasing
 
-1. Raise `version` (and `build`) in `nsh.json` and add its section to `CHANGELOG.md`; the release notes are that section.
+1. Raise `version` (and `build`) in `nsh.json` and add its section to `CHANGELOG.md` and `CHANGELOG.zh-CN.md`;
+   the release notes are those sections.
 2. Push the tag `v<version>`. CI checks, tests, runs `scripts/release.ps1` and drafts the release.
 3. Look over the draft and publish it. An update is offered only then: the app reads
    `releases/latest/download/latest.json`, which skips drafts and prereleases.
@@ -9,7 +10,7 @@
 | --- | --- |
 | `ree-pak-tool-<v>-setup.exe` | Installing by hand |
 | `ree-pak-tool-<v>-windows-x86_64.zip` | Running from any folder, and the app's own updates |
-| `latest.json` | The app's update check |
+| `latest.json`, `notes.zh.md` | The app's update check, and its notes in Chinese |
 
 `scripts/release.ps1` runs the same way on a Windows machine with nsh, Rust and Inno Setup 6.
 
@@ -38,10 +39,10 @@ That repository gets no releases after 0.6.1; it keeps serving the file name lis
 
 ## How the app updates itself
 
-- It checks at startup, and from Settings. A startup check shows a window only for a newer version, and not for one the
+- It checks at startup, and from Settings. A startup check shows a dialog only for a newer version, and not for one the
   user chose to skip.
 - The installer installs for the user alone, so the app can replace its own folder without administrator rights. In a
-  folder it cannot write, the window opens the download instead.
+  folder it cannot write, the dialog opens the download instead.
 - An update replaces everything in the app's folder. Settings, logs and caches are in the user's application data, or
   in the folder chosen in Settings, which cannot be inside the app's.
 
