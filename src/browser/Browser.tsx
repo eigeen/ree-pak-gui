@@ -15,7 +15,8 @@ import { LogButton } from "../logs/LogPanel";
 import { openSettings } from "../settings/SettingsWindow";
 import { resizePane, settings, updateSettings, type ThumbnailSize } from "../settings/store";
 import { isBookmarked, toggleBookmark } from "../bookmarks";
-import { Bookmark, CaseSensitive, Download, FileSearch, LayoutGrid, List, Package, Regex, Sliders } from "../ui/glyphs";
+import { Logo } from "../ui/Logo";
+import { Bookmark, CaseSensitive, Download, FileSearch, LayoutGrid, List, Regex, Sliders } from "../ui/glyphs";
 import { Controls, Paper, TopBar } from "../ui/chrome";
 import { Segmented } from "../ui/segmented";
 import { iconButton, ToolbarButton } from "../ui/toolbar";
@@ -250,8 +251,8 @@ const toggleSidebar = () => updateSettings({ sidebarOpen: !settings().sidebarOpe
 function Bar() {
   return (
     <TopBar>
-      <View class="flex-row items-center gap-2.5 px-5" style={sidebarShown() ? { width: settings().sidebarWidth } : {}}>
-        <Icon icon={Package} size={16} tint={token("accent-text") as string} />
+      <View class="flex-row items-center gap-2 px-4" style={sidebarShown() ? { width: settings().sidebarWidth } : {}}>
+        <Logo />
         <Text class="flex-1 text-(length:--text-item) font-semibold text-foreground line-clamp-1">{appInfo().name}</Text>
       </View>
       <Controls>

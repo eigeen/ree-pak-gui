@@ -10,6 +10,7 @@ import { openPack } from "./pack/PackDialog";
 import { openSettings } from "./settings/SettingsWindow";
 import { Controls, Paper, TopBar } from "./ui/chrome";
 import { Package, Sliders } from "./ui/glyphs";
+import { Logo } from "./ui/Logo";
 import { ToolbarButton } from "./ui/toolbar";
 import { isOpening, lastOpenError, openFolder, openPakFiles, openPaths } from "./store";
 
@@ -17,8 +18,8 @@ export function Welcome() {
   return (
     <View class="flex-1" onFileDrop={({ uris }) => openPaths(uris.map((uri) => fileURLToPath(uri)))}>
       <TopBar>
-        <View class="flex-1 flex-row items-center gap-2.5 px-5">
-          <Icon icon={Package} size={16} tint={token("accent-text") as string} />
+        <View class="flex-1 flex-row items-center gap-2 px-4">
+          <Logo />
           <Text class="text-(length:--text-item) font-semibold text-foreground">{appInfo().name}</Text>
         </View>
         <Controls>
