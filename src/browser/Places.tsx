@@ -123,12 +123,12 @@ export function Places() {
               class="group ms-[-6px] h-6 flex-1 flex-row items-center gap-1 rounded px-1.5 hover:bg-hover active:bg-pressed"
               onPress={() => updateSettings({ categoriesOpen: !open() })}
             >
-              <Text class="text-xs text-subtle group-hover:text-foreground">{t("categories.title")}</Text>
+              <Text class="text-(length:--text-small) text-subtle group-hover:text-foreground">{t("categories.title")}</Text>
               <Icon icon={open() ? ChevronDown : ChevronRight} size={12} tint={token("subtle") as string} />
             </Button>
             <If when={categoriesFromSource()}>
               <Button accessibilityLabel={CATEGORY_SOURCE.name} tooltip={hint(CATEGORY_SOURCE.url)} class="h-6 justify-center" onPress={() => void openUrl(CATEGORY_SOURCE.url)}>
-                <Text class="text-xs text-subtle hover:text-foreground">{CATEGORY_SOURCE.name}</Text>
+                <Text class="text-(length:--text-small) text-subtle hover:text-foreground">{CATEGORY_SOURCE.name}</Text>
               </Button>
             </If>
           </View>
@@ -149,7 +149,7 @@ export function Places() {
         </Each>
         <If when={bookmarks().length > 0}>
           <View class="justify-end px-2.5 pb-1.5" style={{ height: TITLE }}>
-            <Text class="text-xs text-subtle">{t("bookmarks.title")}</Text>
+            <Text class="text-(length:--text-small) text-subtle">{t("bookmarks.title")}</Text>
           </View>
         </If>
         <Each of={bookmarks()}>
@@ -177,8 +177,8 @@ export function Places() {
           )}
         </Each>
         <View class="flex-row items-end justify-between px-2.5 pb-1.5" style={{ height: TITLE }}>
-          <Text class="text-xs text-subtle">{t("sidebar.paks")}</Text>
-          <If when={rebuilding() != null}><Text class="text-xs text-subtle">{t("paks.updating")}</Text></If>
+          <Text class="text-(length:--text-small) text-subtle">{t("sidebar.paks")}</Text>
+          <If when={rebuilding() != null}><Text class="text-(length:--text-small) text-subtle">{t("paks.updating")}</Text></If>
         </View>
         <Each of={summaries()}>
           {(pak) => (
@@ -263,8 +263,8 @@ function PlaceRow(props: {
       class={`flex-row items-center gap-2.5 rounded-lg px-2.5 ${props.held ? "bg-popover shadow-md" : props.selected ? "" : "hover:bg-hover active:bg-pressed"}`}
     >
       <Icon icon={props.icon} size={16} weight={1.5} tint={token(props.selected ? "accent-text" : "muted-foreground") as string} />
-      <Text class="flex-1 text-[13px] text-foreground line-clamp-1">{props.label}</Text>
-      <Text class="text-xs text-subtle">{formatCount(props.count)}</Text>
+      <Text class="flex-1 text-(length:--text-body) text-foreground line-clamp-1">{props.label}</Text>
+      <Text class="text-(length:--text-small) text-subtle">{formatCount(props.count)}</Text>
     </Button>
   );
 }

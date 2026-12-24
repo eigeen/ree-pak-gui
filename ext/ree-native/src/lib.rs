@@ -4,6 +4,7 @@
 
 mod contents;
 mod file_lists;
+mod fonts;
 mod jobs;
 mod links;
 mod search;
@@ -15,6 +16,7 @@ mod table;
 mod model;
 mod texture;
 mod workbench;
+mod zoom;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -32,7 +34,7 @@ use workbench::{Details, FindResult, KindCount, PakCount, PakSummary, Preview, Q
 #[native_module("ree-native")]
 fn native(registry: &mut Registry) {
     use nsh_gpu::GpuRegistry;
-    registry.module::<logs::Logs>().module::<storage::StorageLocation>();
+    registry.module::<logs::Logs>().module::<storage::StorageLocation>().module::<fonts::Fonts>().module::<zoom::Zoom>();
     registry.class::<model::ModelOpen>().class::<model::Model>().class::<model::MotionsOpen>().class::<model::Motions>()
         .gpu_renderer("ree/model", model::Renderer::default);
     registry.module::<sound::AudioCache>().module::<sound::Vgmstream>().class::<sound::VgmstreamInstall>()
@@ -42,7 +44,7 @@ fn native(registry: &mut Registry) {
         .class::<Archive>().class::<Listing>().class::<Export>()
         .class::<contents::Contents>().class::<links::LinkScan>().class::<links::Links>().class::<links::LinkUses>().class::<table::TableScan>().class::<table::ObjectTable>()
         .class::<search::TextSearch>()
-        .class::<Texture>().register::<TextureImage>();
+        .class::<Texture>().register::<TextureImage>().register::<fonts::AppFonts>();
 }
 
 /// System dialogs.

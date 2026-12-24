@@ -134,7 +134,7 @@ function matching<T extends { name: string }>(rows: T[], query: string): T[] {
 
 function SearchField(props: { label: string; query: Signal<string> }) {
   return (
-    <Input autoCorrect={false} class="h-7 flex-1 rounded-lg bg-field px-2 text-[13px] text-foreground" accessibilityLabel={props.label} placeholder={props.label}
+    <Input autoCorrect={false} class="h-7 flex-1 rounded-lg bg-field px-2 text-(length:--text-body) text-foreground" accessibilityLabel={props.label} placeholder={props.label}
       value={props.query()} onChange={({ value }) => props.query.set(value)} />
   );
 }
@@ -142,7 +142,7 @@ function SearchField(props: { label: string; query: Signal<string> }) {
 function Note(props: { children: string }) {
   return (
     <View class="flex-1 items-center justify-center">
-      <Text class="text-[13px] text-muted-foreground">{props.children}</Text>
+      <Text class="text-(length:--text-body) text-muted-foreground">{props.children}</Text>
     </View>
   );
 }
@@ -170,7 +170,7 @@ function Files(props: { session: MotionSession }) {
                 props.session.file.set(file());
               }}
             >
-              <Text class="flex-1 text-[13px] text-foreground line-clamp-1">{file().name}</Text>
+              <Text class="flex-1 text-(length:--text-body) text-foreground line-clamp-1">{file().name}</Text>
             </BaseButton>
           )}
         </List>
@@ -195,8 +195,8 @@ function FileMotions(props: { session: MotionSession }) {
     <View class="flex-1">
       <View class="h-10 flex-row items-center gap-1 px-1">
         <Button size="sm" variant="ghost" icon={ChevronLeft} accessibilityLabel={t("motion.back")} tooltip={hint(t("motion.back"))} onPress={() => s().file.set(null)} />
-        <Text class="flex-1 text-[13px] font-medium text-foreground line-clamp-1">{s().file()?.name ?? ""}</Text>
-        <If when={list().length > 0}><Text class="px-2 text-xs text-subtle">{formatCount(list().length)}</Text></If>
+        <Text class="flex-1 text-(length:--text-body) font-medium text-foreground line-clamp-1">{s().file()?.name ?? ""}</Text>
+        <If when={list().length > 0}><Text class="px-2 text-(length:--text-small) text-subtle">{formatCount(list().length)}</Text></If>
       </View>
       <If when={note()} else={
         <>
@@ -214,8 +214,8 @@ function FileMotions(props: { session: MotionSession }) {
                     s().playing.set(true);
                   }}
                 >
-                  <Text class="flex-1 text-[13px] text-foreground line-clamp-1">{motion().name}</Text>
-                  <Text class="text-xs text-subtle">{t("motion.seconds", { count: motion().seconds.toFixed(1) })}</Text>
+                  <Text class="flex-1 text-(length:--text-body) text-foreground line-clamp-1">{motion().name}</Text>
+                  <Text class="text-(length:--text-small) text-subtle">{t("motion.seconds", { count: motion().seconds.toFixed(1) })}</Text>
                 </BaseButton>
               )}
             </List>
@@ -244,8 +244,8 @@ export function MotionBar(props: { session: MotionSession }) {
             onPress={() => s().playing.set(!s().playing())} />
           <View class="flex-1 gap-0.5 px-1">
             <View class="flex-row items-center gap-2">
-              <Text class="flex-1 text-xs text-foreground line-clamp-1">{motion().name}</Text>
-              <Text class="font-mono text-xs text-subtle">{`${s().time().toFixed(1)} / ${motion().seconds.toFixed(1)}`}</Text>
+              <Text class="flex-1 text-(length:--text-small) text-foreground line-clamp-1">{motion().name}</Text>
+              <Text class="font-mono text-(length:--text-small) text-subtle">{`${s().time().toFixed(1)} / ${motion().seconds.toFixed(1)}`}</Text>
             </View>
             <Slider
               accessibilityLabel={t("motion.position")}

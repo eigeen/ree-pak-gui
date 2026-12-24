@@ -10,7 +10,12 @@
       "radius-xl": "12px",
       "scrim": "oklch(0 0 0 / 0.5)",
       "media": "oklch(0.1869 0.0151 266.766)",
-      "on-media": "oklch(1 0 0)"
+      "on-media": "oklch(1 0 0)",
+      "text-note": "11px",
+      "text-small": "12px",
+      "text-body": "13px",
+      "text-item": "14px",
+      "text-title": "15px"
     },
     "light": {
       "background": "#fbfbfc",

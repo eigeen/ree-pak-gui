@@ -298,7 +298,7 @@ export function MenuLabel(props: MenuLabelProps) {
       style={[
         {
           // density: NSH Gallery's group heading, 11 with a pointer and 13 on touch; no type role has either.
-          fontSize: pointer ? 11 : 13,
+          fontSize: font.size("caption"),
           paddingHorizontal: itemSpacing.pad,
           ...(props.inset ? { paddingStart: itemSpacing.pad + markRoom() } : {}),
           // 6 points down from the group above it, 2 up from its own rows.

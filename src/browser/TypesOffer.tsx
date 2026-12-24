@@ -17,8 +17,8 @@ export function TypesOffer(props: { game: string }) {
   return (
     <View class="mx-4 mb-3 flex-row items-center gap-3 rounded-lg bg-field px-3 py-2">
       <View class="flex-1 gap-0.5">
-        <Text class="text-[13px] text-foreground">{download() ? t("contents.typesDownloading") : error() ? t("contents.typesFailed") : t("contents.typesOffer")}</Text>
-        <Text class={`text-xs line-clamp-2 ${error() ? "text-destructive" : "text-subtle"}`}>{detail()}</Text>
+        <Text class="text-(length:--text-body) text-foreground">{download() ? t("contents.typesDownloading") : error() ? t("contents.typesFailed") : t("contents.typesOffer")}</Text>
+        <Text class={`text-(length:--text-small) line-clamp-2 ${error() ? "text-destructive" : "text-subtle"}`}>{detail()}</Text>
       </View>
       <If when={download()} else={<Button size="sm" variant="outline" onPress={() => void getTypes(props.game)}>{t("contents.typesDownload")}</Button>}>
         <Button size="sm" variant="ghost" onPress={cancelTypes}>{t("export.cancel")}</Button>

@@ -39,7 +39,7 @@ export function SoundBankView(props: { archive: Archive; node: number }) {
       when={failed() ? null : bank()}
       else={
         <View class="flex-1 items-center justify-center pb-4">
-          <Text class="text-[13px] text-muted-foreground">{failed() ? t("preview.soundFailed") : t("browser.loading")}</Text>
+          <Text class="text-(length:--text-body) text-muted-foreground">{failed() ? t("preview.soundFailed") : t("browser.loading")}</Text>
         </View>
       }
     >
@@ -169,13 +169,13 @@ function Bank(props: { bank: SoundBank }) {
       <View class="h-8 flex-row items-center gap-1 px-2">
         <CheckBox label={t("sound.selectAll")} checked={checked()} partial={!checked() && visible().some((i) => selected().has(i))}
           onPress={toggleAll} />
-        <Text class="text-xs text-subtle line-clamp-1">{filtering()
+        <Text class="text-(length:--text-small) text-subtle line-clamp-1">{filtering()
           ? `${formatCount(visible().length)} / ${formatCount(props.bank.count)}`
           : selected().size
           ? t("sound.selected", { count: formatCount(selected().size) })
           : t("sound.count", { count: formatCount(props.bank.count) })}</Text>
         <View class="flex-1 items-end">
-          <Input autoCorrect={false} class="h-6 w-full max-w-40 rounded bg-field px-2 text-xs text-foreground" accessibilityLabel={t("sound.search")}
+          <Input autoCorrect={false} class="h-6 w-full max-w-40 rounded bg-field px-2 text-(length:--text-small) text-foreground" accessibilityLabel={t("sound.search")}
           placeholder={t("sound.search")} value={query()} onChange={({ value }) => query.set(value)} />
         </View>
         <Menu>
@@ -190,7 +190,7 @@ function Bank(props: { bank: SoundBank }) {
           </MenuContent>
         </Menu>
       </View>
-      <If when={!visible().length}><Text class="px-3 py-2 text-xs text-subtle">{t("sound.empty")}</Text></If>
+      <If when={!visible().length}><Text class="px-3 py-2 text-(length:--text-small) text-subtle">{t("sound.empty")}</Text></If>
       <List
         class="flex-1"
         each={entries(props.bank, visible())}
@@ -210,13 +210,13 @@ function Bank(props: { bank: SoundBank }) {
                 style={{ height: ROW_HEIGHT }}
               >
                 <If when={width() >= 280}><Icon icon={sounding() ? Pause : Play} size={12} tint={token(active() ? "primary" : "muted-foreground") as string} /></If>
-                <Text class="w-8 text-xs text-subtle">{entry().index}</Text>
-                <Text class="flex-1 font-mono text-xs text-foreground line-clamp-1">{entry().id}</Text>
+                <Text class="w-8 text-(length:--text-small) text-subtle">{entry().index}</Text>
+                <Text class="flex-1 font-mono text-(length:--text-small) text-foreground line-clamp-1">{entry().id}</Text>
                 <If when={entry().languageId}>
-                  {(language) => <Text class="text-xs text-subtle">{width() < 290 ? language() : t("sound.language", { id: language() })}</Text>}
+                  {(language) => <Text class="text-(length:--text-small) text-subtle">{width() < 290 ? language() : t("sound.language", { id: language() })}</Text>}
                 </If>
-                <Text class="w-12 text-end text-xs text-subtle">{entry().duration == null ? "" : clock(entry().duration!)}</Text>
-                <Text class="w-12 text-end text-xs text-subtle line-clamp-1">{formatSize(entry().size)}</Text>
+                <Text class="w-12 text-end text-(length:--text-small) text-subtle">{entry().duration == null ? "" : clock(entry().duration!)}</Text>
+                <Text class="w-12 text-end text-(length:--text-small) text-subtle line-clamp-1">{formatSize(entry().size)}</Text>
               </BaseButton>
             </View>
           );
@@ -270,7 +270,7 @@ function Transport(props: { playing: Playing | null; error: string | null; onTog
     return p && Number.isFinite(p.duration) && p.duration > 0 ? (p.time / p.duration) * 100 : 0;
   };
   return (
-    <If when={props.playing} else={<Text class={`text-[13px] ${props.error ? "text-destructive line-clamp-2" : "text-muted-foreground"}`}>{props.error ?? t("sound.hint")}</Text>}>
+    <If when={props.playing} else={<Text class={`text-(length:--text-body) ${props.error ? "text-destructive line-clamp-2" : "text-muted-foreground"}`}>{props.error ?? t("sound.hint")}</Text>}>
       {(p) => (
         <>
           <BaseButton
@@ -282,9 +282,9 @@ function Transport(props: { playing: Playing | null; error: string | null; onTog
           >
             <Icon icon={p().state === "playing" ? Pause : Play} size={14} tint={token("foreground") as string} />
           </BaseButton>
-          <Text class="text-xs text-foreground">{`#${p().index}`}</Text>
+          <Text class="text-(length:--text-small) text-foreground">{`#${p().index}`}</Text>
           <Progress class="flex-1" value={percent()} indeterminate={p().state === "decoding"} accessibilityLabel={t("sound.progress")} />
-          <Text class="w-[88px] text-end font-mono text-xs text-subtle">{`${clock(p().time)} / ${clock(p().duration)}`}</Text>
+          <Text class="w-[88px] text-end font-mono text-(length:--text-small) text-subtle">{`${clock(p().time)} / ${clock(p().duration)}`}</Text>
         </>
       )}
     </If>
@@ -299,7 +299,7 @@ function DecoderInstall() {
       when={job()}
       else={
         <>
-          <Text class={`flex-1 text-[13px] ${error() ? "text-destructive line-clamp-2" : "text-muted-foreground"}`}>{error() ?? t("sound.decoderNeeded")}</Text>
+          <Text class={`flex-1 text-(length:--text-body) ${error() ? "text-destructive line-clamp-2" : "text-muted-foreground"}`}>{error() ?? t("sound.decoderNeeded")}</Text>
           <Button size="sm" variant="outline" onPress={() => void manageDecoder("download")}>
             {error() ? t("sound.retry") : t("sound.getDecoder")}
           </Button>
@@ -311,7 +311,7 @@ function DecoderInstall() {
     >
       {(running) => (
         <>
-          <Text class="text-[13px] text-muted-foreground">{t("sound.downloading")}</Text>
+          <Text class="text-(length:--text-body) text-muted-foreground">{t("sound.downloading")}</Text>
           <Progress class="flex-1" value={percent()} indeterminate={percent() === 0} accessibilityLabel={t("sound.downloading")} />
           <Button size="sm" variant="ghost" onPress={() => running().cancel()}>{t("export.cancel")}</Button>
         </>

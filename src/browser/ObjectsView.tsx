@@ -8,6 +8,7 @@ import type { Archive, Contents, ObjectDetails, ObjectMark, ObjectText } from "r
 import { MenuSeparator, menuPopup } from "@/components/ui/menu";
 import { Icon, TriangleAlert } from "@/lib/ui/icons";
 import { askUses, linksOf, readLinks } from "../links";
+import { settings } from "../settings/store";
 import { currentArchive, goToFile, goToList, goToTarget, landed, openBehind, openTable, rememberLine, seeking } from "../store";
 import { keepActive, typeName } from "../tabs";
 import { iconButton } from "../ui/toolbar";
@@ -29,6 +30,8 @@ const FOLLOW = 120;
 const SAYING = 1000;
 /** The most folds the editor takes; more fold by their indentation. */
 const FOLDS = 250_000;
+/** The height of a line, in sizes of its text. */
+const LINE_HEIGHT = 1.6;
 /** How long a line gone to stands out. */
 const SHOWN = 1500;
 /** How far the pointer may move in a press on a link that is not a drag over its text. */
@@ -314,8 +317,8 @@ function ObjectsText(props: { written: Written; view: FileViewState; query: stri
         defaultValue={text}
         language="json5"
         accessibilityLabel={t("contents.objects")}
-        fontSize={13}
-        lineHeight={21}
+        fontSize={settings().fontSizes.code}
+        lineHeight={Math.round(settings().fontSizes.code * LINE_HEIGHT)}
         softWrap
         tabSize={2}
         activeLine={shown()}

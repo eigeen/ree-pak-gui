@@ -239,7 +239,9 @@ settings:
   close: 关闭
   general: 通用
   about: 关于
+  fonts: 字体
   appearance: 外观
+  zoom: 缩放
   appearanceSystem: 跟随系统
   appearanceLight: 浅色
   appearanceDark: 深色
@@ -267,6 +269,29 @@ settings:
   locationMissing: "找不到 %{folder}，本次使用默认位置"
   openStorage: 打开
   openFolder: 打开文件夹
+fonts:
+  size: 字号
+  smaller: 减小字号
+  larger: 增大字号
+  ui: 界面
+  table: 表格
+  code: 对象与代码
+  default: 默认字体
+  sameAsUi: 与界面相同
+  order: 从上到下依次使用，缺少的字符由下一个字体显示。
+  failed: 未能读取系统字体
+  sample: 回复药 G　ItemData _RawName 0123456789
+  add: 添加字体
+  up: 上移
+  down: 下移
+  remove: 移除
+  missing: 未安装
+  search: 搜索字体
+  kind: 字体类型
+  all: 全部
+  monospace: 等宽
+  chinese: 中文
+  none: 没有符合的字体
 model:
   oneMesh: "1 个网格"
   oneMaterial: "1 个材质"

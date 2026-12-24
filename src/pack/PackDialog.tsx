@@ -66,7 +66,7 @@ function Pack() {
   return (
     <View class="flex-1" onFileDrop={({ uris }) => add(uris.map((uri) => fileURLToPath(uri)))}>
       <View class="h-12 flex-row items-center gap-2 ps-5 pe-3">
-        <Text class="flex-1 text-[15px] font-semibold text-foreground">{t("pack.title")}</Text>
+        <Text class="flex-1 text-(length:--text-title) font-semibold text-foreground">{t("pack.title")}</Text>
         <Button size="sm" variant="outline" icon={Folder} onPress={() => void Desktop.pickFolder(null).then((path) => path && add([path]))}>
           {t("pack.addFolder")}
         </Button>
@@ -91,7 +91,7 @@ function Pack() {
       </View>
       <Conflicts plan={ready()} />
       <View class="min-h-14 flex-row items-center gap-2 border-t border-border px-5 py-3">
-        <Text class={`flex-1 text-[13px] line-clamp-2 ${error() ? "text-destructive" : "text-muted-foreground"}`}>
+        <Text class={`flex-1 text-(length:--text-body) line-clamp-2 ${error() ? "text-destructive" : "text-muted-foreground"}`}>
           {error() ??
             (plan.loading()
               ? t("pack.reading")
@@ -118,7 +118,7 @@ function Sources(props: { plan: RepackPlan | null }) {
       when={sources().length > 0}
       else={
         <View class="flex-1 items-center justify-center">
-          <Text class="text-[13px] text-muted-foreground">{t("pack.empty")}</Text>
+          <Text class="text-(length:--text-body) text-muted-foreground">{t("pack.empty")}</Text>
         </View>
       }
     >
@@ -126,10 +126,10 @@ function Sources(props: { plan: RepackPlan | null }) {
         {(path, index) => (
           <View class="h-[30px] flex-row items-center gap-2 px-5">
             <Icon icon={/\.pak$/i.test(path()) ? File : Folder} size={14} tint={token("muted-foreground") as string} />
-            <Text class="flex-1 text-xs text-foreground line-clamp-1">{path()}</Text>
+            <Text class="flex-1 text-(length:--text-small) text-foreground line-clamp-1">{path()}</Text>
             <If when={found(index())}>
               {(source) => (
-                <Text class="text-xs text-muted-foreground">{t("pack.sourceFiles", { count: formatCount(source().fileCount) })}</Text>
+                <Text class="text-(length:--text-small) text-muted-foreground">{t("pack.sourceFiles", { count: formatCount(source().fileCount) })}</Text>
               )}
             </If>
             <BaseButton
@@ -160,7 +160,7 @@ function Conflicts(props: { plan: RepackPlan | null }) {
       {(plan) => (
         <View class="border-t border-border">
           <View class="h-8 flex-row items-center px-5">
-            <Text class="text-xs font-semibold text-foreground">{t("pack.conflicts", { count: formatCount(plan().conflictCount) })}</Text>
+            <Text class="text-(length:--text-small) font-semibold text-foreground">{t("pack.conflicts", { count: formatCount(plan().conflictCount) })}</Text>
           </View>
           <List
             style={{ height: Math.min(plan().conflictCount, 6) * 30 }}
@@ -170,7 +170,7 @@ function Conflicts(props: { plan: RepackPlan | null }) {
           >
             {(conflict, index) => (
               <View class="h-[30px] flex-row items-center gap-3 px-5">
-                <Text class="flex-1 text-xs text-foreground line-clamp-1">{conflict().key}</Text>
+                <Text class="flex-1 text-(length:--text-small) text-foreground line-clamp-1">{conflict().key}</Text>
                 <Candidates
                   plan={plan()}
                   conflict={conflict()}
@@ -198,7 +198,7 @@ function Candidates(props: { plan: RepackPlan; conflict: PackConflict; onChoose:
           accessibilityLabel={t("pack.choose")}
           class="h-6 max-w-64 flex-row items-center gap-1 rounded-md px-2 hover:bg-hover active:bg-pressed"
         >
-          <Text class={`text-xs line-clamp-1 ${chosen() ? "text-foreground" : "text-muted-foreground"}`}>
+          <Text class={`text-(length:--text-small) line-clamp-1 ${chosen() ? "text-foreground" : "text-muted-foreground"}`}>
             {chosen() ? name(chosen()!.source) : t("pack.skip")}
           </Text>
           <Icon icon={ChevronDown} size={12} tint={token("muted-foreground") as string} />
@@ -254,7 +254,7 @@ function Box(props: { label: string; checked: boolean; onChange: (checked: boole
         </If>
       }
     >
-      <Text class="text-[13px] text-foreground">{props.label}</Text>
+      <Text class="text-(length:--text-body) text-foreground">{props.label}</Text>
     </Checkbox>
   );
 }

@@ -136,8 +136,8 @@ function Messages(props: Props) {
             {...chrome}
             trigger={
           <View selectable class={`transition-colors ${row().index === shown() ? "bg-selected" : ""} ${props.wide ? "flex-row gap-6 px-4 py-1.5" : "gap-0.5 px-4 py-1.5"}`}>
-            <Text class={`font-mono text-subtle ${props.wide ? "text-xs" : "text-[11px]"}`} style={props.wide ? { width: "36%" } : {}}>{row().name}</Text>
-            <Text class={`text-[13px] ${props.wide ? "flex-1" : ""} ${row().text ? "text-foreground" : "text-subtle"}`}>{row().text || "—"}</Text>
+            <Text class={`font-mono text-subtle ${props.wide ? "text-(length:--text-small)" : "text-(length:--text-note)"}`} style={props.wide ? { width: "36%" } : {}}>{row().name}</Text>
+            <Text class={`text-(length:--text-body) ${props.wide ? "flex-1" : ""} ${row().text ? "text-foreground" : "text-subtle"}`}>{row().text || "—"}</Text>
           </View>
             }
           >
@@ -242,8 +242,8 @@ function FoldRow(props: { line: FoldLine; open: boolean; onPress: () => void }) 
       onPress={props.onPress}
     >
       <Icon icon={props.open ? ChevronDown : ChevronRight} size={12} tint={token("muted-foreground") as string} />
-      <Text class={`flex-1 text-[13px] text-foreground line-clamp-1 ${isMaterial() ? "font-medium" : ""}`}>{name()}</Text>
-      <Text class="text-xs text-subtle">{formatCount(props.line.count)}</Text>
+      <Text class={`flex-1 text-(length:--text-body) text-foreground line-clamp-1 ${isMaterial() ? "font-medium" : ""}`}>{name()}</Text>
+      <Text class="text-(length:--text-small) text-subtle">{formatCount(props.line.count)}</Text>
     </BaseButton>
   );
 }
@@ -257,9 +257,9 @@ function ParameterRow(props: { parameter: MaterialParameter }) {
   };
   return (
     <View class="flex-row items-center gap-2 ps-9 pe-4" style={{ height: ROW_HEIGHT }}>
-      <Text class="flex-1 text-xs text-muted-foreground line-clamp-1">{props.parameter.name}</Text>
+      <Text class="flex-1 text-(length:--text-small) text-muted-foreground line-clamp-1">{props.parameter.name}</Text>
       <If when={color()}>{(fill) => <View class="h-3 w-3 rounded-sm border border-border" style={{ backgroundColor: fill() }} />}</If>
-      <View selectable><Text class="font-mono text-xs text-foreground">{values().map((value) => String(Number(value.toFixed(4)))).join(", ")}</Text></View>
+      <View selectable><Text class="font-mono text-(length:--text-small) text-foreground">{values().map((value) => String(Number(value.toFixed(4)))).join(", ")}</Text></View>
     </View>
   );
 }
@@ -275,8 +275,8 @@ function Motions(props: Props) {
       <List ref={list} onScroll={onScroll} class="flex-1" each={rows()} estimatedItemSize={ROW_HEIGHT} keyExtractor={(motion) => String(motion.index)}>
         {(motion) => (
           <View class="flex-row items-center gap-2 px-4" style={{ height: ROW_HEIGHT }}>
-            <View selectable class="flex-1"><Text class="text-[13px] text-foreground line-clamp-1">{motion().name}</Text></View>
-            <Text class="text-xs text-subtle">{t("motion.seconds", { count: motion().seconds.toFixed(1) })}</Text>
+            <View selectable class="flex-1"><Text class="text-(length:--text-body) text-foreground line-clamp-1">{motion().name}</Text></View>
+            <Text class="text-(length:--text-small) text-subtle">{t("motion.seconds", { count: motion().seconds.toFixed(1) })}</Text>
           </View>
         )}
       </List>

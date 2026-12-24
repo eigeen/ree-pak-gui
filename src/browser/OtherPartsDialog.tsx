@@ -46,7 +46,7 @@ export function OtherPartsDialog() {
       class={`max-h-[90%] w-[600px] ${DIALOG}`}
       style={dialogShadow()}
     >
-      <Text class="px-5 pt-4 pb-3 text-[15px] font-semibold text-foreground">
+      <Text class="px-5 pt-4 pb-3 text-(length:--text-title) font-semibold text-foreground">
         {t("otherParts.title", { count: formatCount(shown().length), size: formatSize(tree().sizes.get("") ?? 0) })}
       </Text>
       <Tree
@@ -62,7 +62,7 @@ export function OtherPartsDialog() {
       <View class="mt-3 flex-row items-center gap-2 border-t border-border px-5 py-3">
         <View class="-ms-1.5 flex-1 flex-row items-center">
           <CheckBox label={t("otherParts.remember")} checked={remember()} onPress={() => remember.set(!remember())} />
-          <Text class="text-[13px] text-foreground" onPress={() => remember.set(!remember())}>{t("otherParts.remember")}</Text>
+          <Text class="text-(length:--text-body) text-foreground" onPress={() => remember.set(!remember())}>{t("otherParts.remember")}</Text>
         </View>
         <Button variant="ghost" onPress={() => resolveOtherParts(null)}>{t("conflicts.cancel")}</Button>
         <Button variant="outline" onPress={() => answer(false)}>{t("otherParts.without")}</Button>

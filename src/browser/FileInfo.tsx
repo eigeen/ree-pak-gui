@@ -33,19 +33,19 @@ export function FileInfo(props: { archive: Archive; path: string; details: FileD
       <Each of={rows().filter(([, value]) => value != null)}>
         {(row) => (
           <View class="gap-0.5">
-            <Text class="text-xs text-subtle">{row()[0]}</Text>
-            <View selectable><Text class="text-[13px] text-foreground">{row()[1]}</Text></View>
+            <Text class="text-(length:--text-small) text-subtle">{row()[0]}</Text>
+            <View selectable><Text class="text-(length:--text-body) text-foreground">{row()[1]}</Text></View>
           </View>
         )}
       </Each>
       <If when={d().overrides.length > 0}>
         <View class="gap-0.5">
-          <Text class="text-xs text-subtle">{t("inspector.overrides")}</Text>
+          <Text class="text-(length:--text-small) text-subtle">{t("inspector.overrides")}</Text>
           <Each of={d().overrides}>
             {(older) => (
               <View class="flex-row gap-3">
-                <Text class="flex-1 text-[13px] text-foreground line-clamp-1">{pakName(older().pak)}</Text>
-                <Text class="text-[13px] text-muted-foreground">{formatSize(older().size)}</Text>
+                <Text class="flex-1 text-(length:--text-body) text-foreground line-clamp-1">{pakName(older().pak)}</Text>
+                <Text class="text-(length:--text-body) text-muted-foreground">{formatSize(older().size)}</Text>
               </View>
             )}
           </Each>

@@ -114,9 +114,9 @@ export function UsesPanel(props: { archive: Archive }) {
       onFocusOut={() => focused.set(false)}
     >
       <View class="h-9 flex-row items-center gap-2 pe-2 ps-4">
-        <Text class="shrink-0 text-[13px] font-medium text-foreground">{t("links.uses")}</Text>
-        <Text class="shrink text-[13px] text-muted-foreground line-clamp-1">{askedUses()?.title ?? ""}</Text>
-        <Text class="shrink-0 text-xs text-subtle">{uses()?.count ? formatCount(uses()!.count) : ""}</Text>
+        <Text class="shrink-0 text-(length:--text-body) font-medium text-foreground">{t("links.uses")}</Text>
+        <Text class="shrink text-(length:--text-body) text-muted-foreground line-clamp-1">{askedUses()?.title ?? ""}</Text>
+        <Text class="shrink-0 text-(length:--text-small) text-subtle">{uses()?.count ? formatCount(uses()!.count) : ""}</Text>
         <View class="flex-1" />
         <ToolbarButton size="sm" icon={X} label={t("links.close")} onPress={close} />
       </View>
@@ -129,7 +129,7 @@ export function UsesPanel(props: { archive: Archive }) {
           )}
         </List>
       }>
-        {(text) => <Text class="px-4 py-1 text-xs text-muted-foreground">{text()}</Text>}
+        {(text) => <Text class="px-4 py-1 text-(length:--text-small) text-muted-foreground">{text()}</Text>}
       </If>
     </View>
   );
@@ -140,9 +140,9 @@ function FileLine(props: { path: string; count: number }) {
   return (
     <View class="flex-row items-center gap-2 px-4" style={{ height: ROW_HEIGHT }}>
       <Icon icon={File} size={14} weight={1.5} tint={token("muted-foreground") as string} />
-      <Text class="shrink-0 text-[13px] text-foreground line-clamp-1">{props.path.split("/").at(-1)!}</Text>
-      <Text class="flex-1 text-xs text-subtle line-clamp-1" style={{ textOverflow: "ellipsis-start" }}>{folder()}</Text>
-      <Text class="text-xs text-subtle">{formatCount(props.count)}</Text>
+      <Text class="shrink-0 text-(length:--text-body) text-foreground line-clamp-1">{props.path.split("/").at(-1)!}</Text>
+      <Text class="flex-1 text-(length:--text-small) text-subtle line-clamp-1" style={{ textOverflow: "ellipsis-start" }}>{folder()}</Text>
+      <Text class="text-(length:--text-small) text-subtle">{formatCount(props.count)}</Text>
     </View>
   );
 }
@@ -159,10 +159,10 @@ function UseRow(props: { use: LinkLine; line: number | null; onShown: () => void
       onPress={({ modifiers }) => props.onPress(modifiers.control || modifiers.platform)}
       onMouseUp={({ button }) => { if (button === "middle") props.onPress(true); }}
     >
-      <Text class="shrink-0 font-mono text-xs text-foreground line-clamp-1">{name()}</Text>
-      <Text class="flex-1 font-mono text-xs text-subtle line-clamp-1">{props.use.typeName ?? ""}</Text>
-      <If when={props.use.defines}><Text class="text-xs text-accent-text">{t("links.definition")}</Text></If>
-      <Text class="text-xs text-subtle">{props.line == null ? "" : t("links.line", { line: formatCount(props.line + 1) })}</Text>
+      <Text class="shrink-0 font-mono text-(length:--text-small) text-foreground line-clamp-1">{name()}</Text>
+      <Text class="flex-1 font-mono text-(length:--text-small) text-subtle line-clamp-1">{props.use.typeName ?? ""}</Text>
+      <If when={props.use.defines}><Text class="text-(length:--text-small) text-accent-text">{t("links.definition")}</Text></If>
+      <Text class="text-(length:--text-small) text-subtle">{props.line == null ? "" : t("links.line", { line: formatCount(props.line + 1) })}</Text>
     </View>
   );
 }

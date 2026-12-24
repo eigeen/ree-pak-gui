@@ -195,7 +195,7 @@ export function ThumbnailGrid() {
           }}
           empty={
             <View class="flex-1 items-center justify-center py-16">
-              <Text class="text-[13px] text-muted-foreground">{emptyText()}</Text>
+              <Text class="text-(length:--text-body) text-muted-foreground">{emptyText()}</Text>
             </View>
           }
         >
@@ -245,7 +245,7 @@ function Tile(props: {
             <Thumbnail archive={props.archive} node={props.row.node} />
           </If>
         </View>
-        <Text class="max-w-full text-center text-[13px] text-foreground line-clamp-2">{props.row.name}</Text>
+        <Text class="max-w-full text-center text-(length:--text-body) text-foreground line-clamp-2">{props.row.name}</Text>
       </View>
     </View>
   );

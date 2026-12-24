@@ -58,7 +58,7 @@ export function Viewer() {
     <View {...viewerHost} focusable accessibilityLabel={t("viewer.label")} class="flex-1">
       <If when={activeTab()} else={
         <View class="flex-1 items-center justify-center">
-          <Text class="text-[13px] text-muted-foreground">{t("inspector.none")}</Text>
+          <Text class="text-(length:--text-body) text-muted-foreground">{t("inspector.none")}</Text>
         </View>
       }>
         {(tab) => (
@@ -238,12 +238,12 @@ function Plain(props: { path: string; mode: FileMode; wide: boolean; preview: Pr
   return (
     <If when={message()} else={
       <Scroll class="flex-1" contentClass="px-4 pb-4">
-        <View selectable><Text class="font-mono text-xs text-foreground">{body()}</Text></View>
+        <View selectable><Text class="font-mono text-(length:--text-small) text-foreground">{body()}</Text></View>
       </Scroll>
     }>
       {(text) => (
         <View class="flex-1 items-center justify-center">
-          <Text class="text-[13px] text-muted-foreground">{text()}</Text>
+          <Text class="text-(length:--text-body) text-muted-foreground">{text()}</Text>
         </View>
       )}
     </If>

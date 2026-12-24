@@ -39,7 +39,7 @@ function FileTab(props: { path: string }) {
     >
       {/* On the name alone: around the close button it would show beside that button's own. */}
       <View tooltip={hint(tableType(props.path) ?? props.path)} class="h-full min-w-0 shrink justify-center ps-2.5">
-        <Text class={`text-[13px] line-clamp-1 ${active() ? "text-foreground" : "text-muted-foreground"} ${kept() ? "" : "italic"}`}>{name()}</Text>
+        <Text class={`text-(length:--text-body) line-clamp-1 ${active() ? "text-foreground" : "text-muted-foreground"} ${kept() ? "" : "italic"}`}>{name()}</Text>
       </View>
       <BaseButton
         accessibilityLabel={t("tabs.close")}

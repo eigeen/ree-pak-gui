@@ -19,7 +19,7 @@ export function Welcome() {
       <TopBar>
         <View class="flex-1 flex-row items-center gap-2.5 px-5">
           <Icon icon={Package} size={16} tint={token("accent-text") as string} />
-          <Text class="text-[14px] font-semibold text-foreground">{appInfo().name}</Text>
+          <Text class="text-(length:--text-item) font-semibold text-foreground">{appInfo().name}</Text>
         </View>
         <Controls>
           <ToolbarButton icon={Sliders} label={t("settings.title")} onPress={openSettings} />
@@ -27,8 +27,8 @@ export function Welcome() {
       </TopBar>
       <Paper class="mx-1.5 mb-1.5 items-center justify-center">
       <Icon icon={Package} size={32} weight={1.5} tint={token("subtle") as string} />
-      <Text class="mt-4 text-[15px] text-muted-foreground">{t("welcome.title")}</Text>
-      <Text class="mt-1 text-xs text-subtle">{t("welcome.hint")}</Text>
+      <Text class="mt-4 text-(length:--text-title) text-muted-foreground">{t("welcome.title")}</Text>
+      <Text class="mt-1 text-(length:--text-small) text-subtle">{t("welcome.hint")}</Text>
       <View class="mt-5 mb-4 flex-row gap-2">
         <Button icon={FolderOpen} pending={isOpening()} onPress={() => void openFolder()}>
           {t("welcome.openFolder")}
@@ -41,9 +41,9 @@ export function Welcome() {
         </Button>
       </View>
       <If when={isOpening()}>
-        <Text class="text-[13px] text-muted-foreground">{t("welcome.opening")}</Text>
+        <Text class="text-(length:--text-body) text-muted-foreground">{t("welcome.opening")}</Text>
       </If>
-      <If when={lastOpenError()}>{(error) => <Text class="text-[13px] text-destructive">{error()}</Text>}</If>
+      <If when={lastOpenError()}>{(error) => <Text class="text-(length:--text-body) text-destructive">{error()}</Text>}</If>
         <View class="absolute bottom-1 end-2">
           <LogButton />
         </View>

@@ -35,7 +35,7 @@ function FilterMenu<T>(props: {
             props.chosen.length > 0 ? "bg-selected" : "hover:bg-hover active:bg-pressed"
           }`}
         >
-          <Text class={`text-[13px] line-clamp-1 ${props.chosen.length > 0 ? "text-accent-text" : "text-foreground"}`}>{summary()}</Text>
+          <Text class={`text-(length:--text-body) line-clamp-1 ${props.chosen.length > 0 ? "text-accent-text" : "text-foreground"}`}>{summary()}</Text>
           <Icon icon={ChevronDown} size={12} tint={colors.mutedForeground} />
         </BaseButton>
       </MenuTrigger>
@@ -53,7 +53,7 @@ function FilterMenu<T>(props: {
               onSelect={() => toggle(entry().value)}
             >
               <View class="flex-1 flex-row items-center gap-4">
-                <Text class="flex-1 text-[13px] text-foreground line-clamp-1">{entry().label}</Text>
+                <Text class="flex-1 text-(length:--text-body) text-foreground line-clamp-1">{entry().label}</Text>
                 <MenuShortcut>{formatCount(entry().count)}</MenuShortcut>
               </View>
             </MenuCheckboxItem>

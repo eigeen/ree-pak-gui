@@ -2,7 +2,7 @@ import "./src/logs/log";
 import { appInfo, keymap, mount, View } from "nsh";
 import { Scrollbar } from "nsh/base";
 import { Window } from "nsh/desktop";
-import { StorageLocation } from "ree-native";
+import { AppFonts, StorageLocation } from "ree-native";
 
 import { Browser } from "./src/browser/Browser";
 import { ConflictDialog } from "./src/browser/ConflictDialog";
@@ -11,7 +11,8 @@ import { ExportToast } from "./src/browser/ExportToast";
 import { PackDialog } from "./src/pack/PackDialog";
 import { loadLists } from "./src/lists";
 import { openSettings, SettingsWindow } from "./src/settings/SettingsWindow";
-import { loadSettings } from "./src/settings/store";
+import { DEFAULT_SIZES, fontOf } from "./src/settings/fonts";
+import { loadSettings, settings, zoomBy } from "./src/settings/store";
 import { currentArchive } from "./src/store";
 import { checkForUpdatesQuietly } from "./src/update";
 import { Welcome } from "./src/Welcome";
@@ -29,8 +30,10 @@ const WINDOW = {
  * closes can be stopped. */
 function App() {
   keymap.bind("mod+,", openSettings);
+  keymap.bind({ "mod+plus": () => zoomBy(1), "mod+minus": () => zoomBy(-1), "mod+0": () => zoomBy(0) }, { overFocused: true });
   return (
     <View class="flex-1 bg-frame">
+      <AppFonts sans={fontOf("ui", settings().fonts)} mono={fontOf("code", settings().fonts)} scale={settings().fontSizes.ui / DEFAULT_SIZES.ui} />
       <SettingsWindow />
       <PackDialog />
       <OtherPartsDialog />

@@ -670,7 +670,7 @@ function buttonStyles(variant: Live<ButtonVariant> = "secondary", o?: ButtonLook
 export function buttonLabel(o?: ButtonLookOptions): TextStyle {
   return {
     get fontSize() {
-      return dimensions(o).font;
+      return dimensions(o).font * font.scale();
     },
   };
 }

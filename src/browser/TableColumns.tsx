@@ -20,7 +20,7 @@ import { formatCount } from "./format";
 export type ColumnsPage = "columns" | { join: TableColumn };
 
 const NUDGE = 4;
-const FIELD = "h-7 rounded-lg bg-field px-2 text-[13px] text-foreground";
+const FIELD = "h-7 rounded-lg bg-field px-2 text-(length:--text-body) text-foreground";
 
 export function ColumnsButton(props: { own: OpenTable; page: ColumnsPage | null; onPage: (page: ColumnsPage | null) => void; onJoined: (by: TableColumn) => void }) {
   const joining = () => (typeof props.page === "object" ? (props.page?.join ?? null) : null);
@@ -74,7 +74,7 @@ function ColumnList(props: { own: OpenTable; onJoin: (column: TableColumn) => vo
         <Input autoCorrect={false} class={`${FIELD} flex-1`} accessibilityLabel={t("table.searchColumns")} placeholder={t("table.searchColumns")} value={query()} onChange={({ value }) => query.set(value)} />
         <BaseButton disabled={!hidden().length} class="h-7 justify-center rounded-lg px-2 hover:bg-hover active:bg-pressed disabled:opacity-35"
           onPress={() => props.own.shown.set(new Set(allColumns(props.own).map(({ id }) => columnKey(id))))}>
-          <Text class="text-[13px] text-foreground">{t("table.showAll")}</Text>
+          <Text class="text-(length:--text-body) text-foreground">{t("table.showAll")}</Text>
         </BaseButton>
       </View>
       <List class="flex-1" each={lines()} estimatedItemSize={ROW_HEIGHT} keyExtractor={(line) => ("title" in line ? `s${line.source}` : columnKey(line.id))}>
@@ -82,7 +82,7 @@ function ColumnList(props: { own: OpenTable; onJoin: (column: TableColumn) => vo
           <If when={"title" in line() ? (line() as { source: number; title: string }) : null} else={<ColumnRow own={props.own} column={line() as TableColumn} onJoin={props.onJoin} />}>
             {(joined) => (
               <View class="flex-row items-center gap-2 pe-1 ps-2" style={{ height: ROW_HEIGHT }}>
-                <Text class="flex-1 text-[13px] font-medium text-foreground line-clamp-1">{joined().title}</Text>
+                <Text class="flex-1 text-(length:--text-body) font-medium text-foreground line-clamp-1">{joined().title}</Text>
                 <ToolbarButton size="sm" icon={X} label={t("table.leave")} onPress={() => leaveTable(props.own, joined().source)} />
               </View>
             )}
@@ -100,7 +100,7 @@ function ColumnRow(props: { own: OpenTable; column: TableColumn; onJoin: (column
     <View class="flex-row items-center rounded-lg pe-1 hover:bg-hover" style={{ height: ROW_HEIGHT }}>
       <CheckBox label={props.column.path} checked={checked()} onPress={toggle} />
       <View class="h-full min-w-0 flex-1 justify-center" onPress={toggle}>
-        <Text class="font-mono text-xs text-foreground line-clamp-1">{props.column.path}</Text>
+        <Text class="font-mono text-(length:--text-small) text-foreground line-clamp-1">{props.column.path}</Text>
       </View>
       <If when={props.column.namesOthers}>
         <ToolbarButton size="sm" icon={Link} label={t("table.join")} onPress={() => props.onJoin(props.column)} />
@@ -135,7 +135,7 @@ function Targets(props: { own: OpenTable; column: TableColumn; onBack: () => voi
     <View class="flex-1 gap-1">
       <View class="flex-row items-center gap-1">
         <ToolbarButton size="sm" icon={ArrowLeft} label={t("table.back")} onPress={props.onBack} />
-        <Text class="flex-1 text-[13px] font-medium text-foreground line-clamp-1">{t("table.joinTitle", { column: props.column.path })}</Text>
+        <Text class="flex-1 text-(length:--text-body) font-medium text-foreground line-clamp-1">{t("table.joinTitle", { column: props.column.path })}</Text>
       </View>
       <Input autoCorrect={false} ref={(ref) => { input = ref; }} class={FIELD} accessibilityLabel={t("table.searchTables")} placeholder={t("table.searchTables")} value={query()} onChange={({ value }) => query.set(value)} />
       <If when={message()} else={
@@ -143,14 +143,14 @@ function Targets(props: { own: OpenTable; column: TableColumn; onBack: () => voi
           {(target) => (
             <View role="button" accessibilityLabel={target().typeName} tooltip={hint(`${target().typeName}\n${target().key}`)}
               class="flex-row items-center gap-2 rounded-lg px-2 hover:bg-hover active:bg-pressed" style={{ height: ROW_HEIGHT }} onPress={() => void join(target())}>
-              <Text class="shrink text-[13px] text-foreground line-clamp-1">{typeName(target().typeName)}</Text>
-              <Text class="flex-1 font-mono text-xs text-subtle line-clamp-1">{target().key}</Text>
-              <Text class="text-xs text-subtle">{formatCount(target().count)}</Text>
+              <Text class="shrink text-(length:--text-body) text-foreground line-clamp-1">{typeName(target().typeName)}</Text>
+              <Text class="flex-1 font-mono text-(length:--text-small) text-subtle line-clamp-1">{target().key}</Text>
+              <Text class="text-(length:--text-small) text-subtle">{formatCount(target().count)}</Text>
             </View>
           )}
         </List>
       }>
-        {(text) => <Text class="px-2 py-1 text-xs text-muted-foreground">{text()}</Text>}
+        {(text) => <Text class="px-2 py-1 text-(length:--text-small) text-muted-foreground">{text()}</Text>}
       </If>
     </View>
   );

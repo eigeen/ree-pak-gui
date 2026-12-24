@@ -54,8 +54,10 @@ export function buttonCorner(size: "sm" | "default" | "lg"): number {
 
 /** Shared typography sizes + per-theme fontWeight/letterSpacing (`ADR 0009`). */
 export const font = {
-  size: (role: TypeRole) => SHARED_TYPE_SCALE[role].fontSize[tier],
-  lineHeight: (role: TypeRole) => SHARED_TYPE_SCALE[role].lineHeight[tier],
+  /** The app's text at the size the user chose, over the size written. */
+  scale: () => (readToken("text-body") as number) / SHARED_TYPE_SCALE.body.fontSize.pointer,
+  size: (role: TypeRole) => SHARED_TYPE_SCALE[role].fontSize[tier] * font.scale(),
+  lineHeight: (role: TypeRole) => SHARED_TYPE_SCALE[role].lineHeight[tier] * font.scale(),
   weight: (role: TypeRole) =>
     activeSpec().metrics.typography[role].fontWeight as NonNullable<TextStyle["fontWeight"]>,
   letterSpacing: (role: TypeRole) => activeSpec().metrics.typography[role].letterSpacing,

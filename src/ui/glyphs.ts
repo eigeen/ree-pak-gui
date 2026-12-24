@@ -91,3 +91,9 @@ export const Maximize: IconNode = [
   ["line", { x1: "21", x2: "14", y1: "3", y2: "10" }],
   ["line", { x1: "3", x2: "10", y1: "21", y2: "14" }],
 ];
+
+export const Letters: IconNode = [
+  ["path", { d: "M12 4v16" }],
+  ["path", { d: "M4 7V5a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v2" }],
+  ["path", { d: "M9 20h6" }],
+];

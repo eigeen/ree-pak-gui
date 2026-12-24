@@ -239,7 +239,9 @@ settings:
   close: Close
   general: General
   about: About
+  fonts: Fonts
   appearance: Appearance
+  zoom: Zoom
   appearanceSystem: System
   appearanceLight: Light
   appearanceDark: Dark
@@ -267,6 +269,29 @@ settings:
   locationMissing: "%{folder} is not available; using the default location for now"
   openStorage: Open
   openFolder: Open folder
+fonts:
+  size: Size
+  smaller: Smaller
+  larger: Larger
+  ui: Interface
+  table: Tables
+  code: Objects and code
+  default: Default font
+  sameAsUi: Same as the interface
+  order: Fonts are used from top to bottom; a character one lacks comes from the next.
+  failed: Could not read the installed fonts
+  sample: Mega Potion 回复药 ItemData _RawName 0123456789
+  add: Add font
+  up: Move up
+  down: Move down
+  remove: Remove
+  missing: Not installed
+  search: Search fonts
+  kind: Kind of font
+  all: All
+  monospace: Monospaced
+  chinese: Chinese
+  none: No fonts match
 model:
   oneMesh: "1 mesh"
   oneMaterial: "1 material"

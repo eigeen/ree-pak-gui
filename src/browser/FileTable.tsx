@@ -397,7 +397,7 @@ export function FileTable() {
               }}
               empty={
                 <View class="flex-1 items-center justify-center py-16">
-                  <Text class="text-[13px] text-muted-foreground">{emptyText()}</Text>
+                  <Text class="text-(length:--text-body) text-muted-foreground">{emptyText()}</Text>
                 </View>
               }
             >
@@ -481,7 +481,7 @@ function Header(props: { columns: Column[]; outline: boolean; onResize: (key: st
                 class={`flex-1 flex-row items-center gap-1 pe-2 ${column().key !== "name" ? "ps-2" : ""} ${column().end ? "justify-end" : ""}`}
               >
                 {column().end && chevron()}
-                <Text class={`text-xs line-clamp-1 ${sorted() ? "text-foreground" : "text-subtle"}`}>{column().title}</Text>
+                <Text class={`text-(length:--text-small) line-clamp-1 ${sorted() ? "text-foreground" : "text-subtle"}`}>{column().title}</Text>
                 {!column().end && chevron()}
               </BaseButton>
               <View
@@ -595,11 +595,11 @@ function RowView(props: {
                   weight={1.5}
                   tint={token(props.row.isDir ? "muted-foreground" : "subtle") as string}
                 />
-                <Marked class={"flex-1 text-[13px] text-foreground line-clamp-1"} name={props.row.name} mark={props.mark} />
+                <Marked class={"flex-1 text-(length:--text-body) text-foreground line-clamp-1"} name={props.row.name} mark={props.mark} />
               </View>
             ) : (
               <View style={cellBox(column())} class="flex-row items-center overflow-hidden px-2">
-                <Text class={`flex-1 text-xs text-subtle line-clamp-1 ${column().end ? "text-end" : ""}`}>
+                <Text class={`flex-1 text-(length:--text-small) text-subtle line-clamp-1 ${column().end ? "text-end" : ""}`}>
                   {text(column().key)}
                 </Text>
               </View>

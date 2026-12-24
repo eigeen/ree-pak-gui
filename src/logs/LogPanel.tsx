@@ -45,7 +45,7 @@ export function LogButton() {
         >
           <Icon icon={ListIcon} size={12} tint={token(tone()) as string} />
           <If when={count() > 0}>
-            <Text class={`text-xs ${unread().errors > 0 ? "text-destructive" : "text-warning"}`}>{String(count())}</Text>
+            <Text class={`text-(length:--text-small) ${unread().errors > 0 ? "text-destructive" : "text-warning"}`}>{String(count())}</Text>
           </If>
         </BaseButton>
       }
@@ -98,7 +98,7 @@ function LogPanel() {
         when={rows().length > 0}
         else={
           <View class="flex-1 items-center justify-center">
-            <Text class="text-xs text-subtle">{t("logs.empty")}</Text>
+            <Text class="text-(length:--text-small) text-subtle">{t("logs.empty")}</Text>
           </View>
         }
       >
@@ -114,9 +114,9 @@ function LogPanel() {
         >
           {(entry) => (
             <View class="flex-row gap-3 px-3 py-0.5">
-              <Text class="font-mono text-xs text-subtle">{entry().time}</Text>
+              <Text class="font-mono text-(length:--text-small) text-subtle">{entry().time}</Text>
               <View selectable class="flex-1">
-                <Text class={`font-mono text-xs ${TONE[entry().level]}`}>{entry().text}</Text>
+                <Text class={`font-mono text-(length:--text-small) ${TONE[entry().level]}`}>{entry().text}</Text>
               </View>
             </View>
           )}

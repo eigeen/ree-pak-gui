@@ -10,6 +10,8 @@ import { DataTable } from "@/components/ui/data-table";
 import { MenuSeparator, menuPopup } from "@/components/ui/menu";
 import { askUses } from "../links";
 import { currentGame } from "../lists";
+import { DEFAULT_SIZES, fontOf } from "../settings/fonts";
+import { settings } from "../settings/store";
 import { endFull, goToFile, goToList, goToTarget, lookAtTarget } from "../store";
 import { allColumns, arrangeTable, columnKey, isShown, listOf, nameTable, showColumn, shownColumns, tableOf, type OpenTable } from "../tables";
 import { isFull, setFull, typeName } from "../tabs";
@@ -32,11 +34,10 @@ const PADDING = 20;
 const TITLE_PADDING = 40;
 /** The rows whose texts tell how wide. */
 const MEASURED = 200;
-const FONT = 12;
-/** How wide `text` is, near enough: a wide character is as wide as high, others a little over half of it. */
-const widthOf = (text: string) => {
+/** How wide `text` is in points of `size`, near enough: a wide character is as wide as high, others a little over half of it. */
+const widthOf = (text: string, size: number) => {
   let width = 0;
-  for (const char of text) width += char >= "\u2e80" ? FONT : FONT * 0.58;
+  for (const char of text) width += char >= "\u2e80" ? size : size * 0.58;
   return width;
 };
 
@@ -75,7 +76,7 @@ export function TableView(props: { archive: Archive; type: string }) {
     <If when={message()} else={<Each of={[own()!]}>{(now) => <Rows own={now()} table={now().table()!} />}</Each>}>
       {(text) => (
         <View class="flex-1 items-center justify-center">
-          <Text class="text-[13px] text-muted-foreground">{text()}</Text>
+          <Text class="text-(length:--text-body) text-muted-foreground">{text()}</Text>
         </View>
       )}
     </If>
@@ -108,10 +109,10 @@ function Trail(props: { steps: ListStep[]; list: LinkTarget }) {
         <Each of={props.steps}>
           {(step, at) => (
             <>
-              <If when={at() > 0}><Text class="shrink-0 text-xs text-subtle">/</Text></If>
-              <If when={at() < props.steps.length - 1} else={<Text class="me-auto shrink-0 px-1.5 text-xs text-foreground">{step().name}</Text>}>
+              <If when={at() > 0}><Text class="shrink-0 text-(length:--text-small) text-subtle">/</Text></If>
+              <If when={at() < props.steps.length - 1} else={<Text class="me-auto shrink-0 px-1.5 text-(length:--text-small) text-foreground">{step().name}</Text>}>
                 <BaseButton class={STEP} accessibilityLabel={step().name} onPress={() => (step().isList ? goToList : goToTarget)(step().at)}>
-                  <Text class="text-xs text-muted-foreground">{step().name}</Text>
+                  <Text class="text-(length:--text-small) text-muted-foreground">{step().name}</Text>
                 </BaseButton>
               </If>
             </>
@@ -119,7 +120,7 @@ function Trail(props: { steps: ListStep[]; list: LinkTarget }) {
         </Each>
       </View>
       <BaseButton class={STEP} accessibilityLabel={t("table.text")} onPress={() => goToTarget(props.list)}>
-        <Text class="text-xs text-accent-text">{t("table.text")}</Text>
+        <Text class="text-(length:--text-small) text-accent-text">{t("table.text")}</Text>
       </BaseButton>
     </View>
   );
@@ -174,11 +175,12 @@ function Rows(props: { own: OpenTable; table: ObjectTable; isList?: boolean }) {
   });
   // The table's own `autoFit` fails when its rows change with its columns.
   const widths = computed(() => {
+    const size = settings().fontSizes.table;
     const cells = table.cells(0, MEASURED, columns().map(({ id }) => id)).rows;
     return titles().map((title, at) => {
       // A few long ones do not make all the others far apart.
-      const texts = cells.map((row) => widthOf(row[at]) + PADDING).sort((a, b) => a - b);
-      return Math.min(WIDEST, Math.ceil(Math.max(widthOf(title) + TITLE_PADDING, texts[Math.floor(texts.length * 0.95)] ?? 0)));
+      const texts = cells.map((row) => widthOf(row[at], size) + PADDING).sort((a, b) => a - b);
+      return Math.min((WIDEST * size) / DEFAULT_SIZES.table, Math.ceil(Math.max(widthOf(title, size) + TITLE_PADDING, texts[Math.floor(texts.length * 0.95)] ?? 0)));
     });
   });
   const definitions = computed((): DataTableColumn[] => columns().map((column, at) => ({
@@ -288,7 +290,7 @@ function Rows(props: { own: OpenTable; table: ObjectTable; isList?: boolean }) {
         </View>
       </If>
       <If when={!table.whole}>
-        <Text class="px-4 pb-2 text-xs text-muted-foreground">{t("table.part", { count: formatCount(table.count) })}</Text>
+        <Text class="px-4 pb-2 text-(length:--text-small) text-muted-foreground">{t("table.part", { count: formatCount(table.count) })}</Text>
       </If>
       <View ref={(ref) => { host = ref!; }} class="flex-1" onFocusIn={() => focused.set(true)} onFocusOut={() => focused.set(false)}>
         <Each of={[order()]}>{() => <DataTable
@@ -304,8 +306,9 @@ function Rows(props: { own: OpenTable; table: ObjectTable; isList?: boolean }) {
           dataStart={from()}
           rowCount={page().length}
           cellClasses={page().classes}
-          rowHeight={ROW_HEIGHT}
-          fontSize={12}
+          rowHeight={Math.round((ROW_HEIGHT * settings().fontSizes.table) / DEFAULT_SIZES.table)}
+          fontSize={settings().fontSizes.table}
+          fontFamily={fontOf("table", settings().fonts)}
           cellSelectable
           cellRangeSelectable
           movableColumns={false}
@@ -326,7 +329,7 @@ function Rows(props: { own: OpenTable; table: ObjectTable; isList?: boolean }) {
             const place = await host.measure();
             if (at && place) menu.set({ ...menuPlace(place, x, y), column: at, place: row == null ? null : table.place(row, at.id) });
           }}
-          empty={<Text class="px-4 py-2 text-xs text-subtle">{t("contents.none")}</Text>}
+          empty={<Text class="px-4 py-2 text-(length:--text-small) text-subtle">{t("contents.none")}</Text>}
         />}</Each>
         <If when={menu()}>
           {(now) => (
@@ -347,8 +350,8 @@ function Rows(props: { own: OpenTable; table: ObjectTable; isList?: boolean }) {
         <If when={picked()}>
           {(now) => (
             <>
-              <Text class="max-w-80 shrink-0 font-mono text-xs text-subtle line-clamp-1">{now().column.path}</Text>
-              <View class="flex-1" selectable><Text class="text-xs text-foreground line-clamp-1">{said(now().place, !isList)}</Text></View>
+              <Text class="max-w-80 shrink-0 font-mono text-(length:--text-small) text-subtle line-clamp-1">{now().column.path}</Text>
+              <View class="flex-1" selectable><Text class="text-(length:--text-small) text-foreground line-clamp-1">{said(now().place, !isList)}</Text></View>
             </>
           )}
         </If>

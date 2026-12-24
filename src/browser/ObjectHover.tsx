@@ -31,8 +31,8 @@ export function ObjectHover(props: { details: ObjectDetails; doubt: string | nul
         <View class="max-w-lg flex-row items-center gap-2 rounded-lg bg-popover px-2.5 py-1.5" style={{ boxShadow: surfaceShadow("overlay") }}>
           <If when={props.details.color}>{(fill) => <View class="h-4 w-4 rounded-sm border border-border" style={{ backgroundColor: fill() }} />}</If>
           <View class="shrink gap-0.5">
-            <Each of={lines()}>{(line) => <Text class="text-xs text-foreground">{line()!}</Text>}</Each>
-            <If when={props.details.color}>{(fill) => <Text class="text-xs text-foreground">{fill()}</Text>}</If>
+            <Each of={lines()}>{(line) => <Text class="text-(length:--text-small) text-foreground">{line()!}</Text>}</Each>
+            <If when={props.details.color}>{(fill) => <Text class="text-(length:--text-small) text-foreground">{fill()}</Text>}</If>
           </View>
         </View>
       </Overlay>

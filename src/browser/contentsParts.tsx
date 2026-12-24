@@ -47,7 +47,7 @@ export function createSearch(view: () => FileViewState) {
 /** How many of `total` rows a search leaves. */
 export const countOf = (shown: number, total: number) => (shown === total ? formatCount(total) : `${formatCount(shown)} / ${formatCount(total)}`);
 
-const FIELD = "h-7 min-w-12 flex-1 rounded-lg bg-field px-2 text-[13px] text-foreground";
+const FIELD = "h-7 min-w-12 flex-1 rounded-lg bg-field px-2 text-(length:--text-body) text-foreground";
 
 /** The field over a list, and how many rows it leaves, in the viewer's tools. */
 export function Bar(props: { query: Signal<string>; count: string; children?: JSX.Element }) {
@@ -57,7 +57,7 @@ export function Bar(props: { query: Signal<string>; count: string; children?: JS
     <>
       <Input autoCorrect={false} ref={(ref) => { input = ref; }} class={FIELD} accessibilityLabel={t("contents.search")}
         placeholder={t("contents.search")} value={props.query()} onChange={({ value }) => props.query.set(value)} />
-      <Text class="text-xs text-subtle">{props.count}</Text>
+      <Text class="text-(length:--text-small) text-subtle">{props.count}</Text>
       {props.children}
     </>
   );
@@ -84,7 +84,7 @@ export function FindField(props: { query: Signal<string>; result: EditorSearchRe
       <Input autoCorrect={false} ref={(ref) => { input = ref; }} class={FIELD} accessibilityLabel={t("contents.search")}
         placeholder={t("contents.search")} value={props.query()} onChange={({ value }) => props.query.set(value)} onSubmit={() => props.onStep(false)} />
       <If when={props.result}>
-        <Text class="px-1 text-xs text-subtle">{count()}</Text>
+        <Text class="px-1 text-(length:--text-small) text-subtle">{count()}</Text>
         {step(ChevronUp, t("contents.previous"), true)}
         {step(ChevronDown, t("contents.next"), false)}
       </If>
@@ -93,7 +93,7 @@ export function FindField(props: { query: Signal<string>; result: EditorSearchRe
 }
 
 export function Nothing() {
-  return <Text class="px-4 py-2 text-xs text-subtle">{t("contents.none")}</Text>;
+  return <Text class="px-4 py-2 text-(length:--text-small) text-subtle">{t("contents.none")}</Text>;
 }
 
 /** Whether `text` holds every word of `query`. */
@@ -136,8 +136,8 @@ export function FileRow(props: { archive: Archive; label?: string; file: FileRef
           {(image) => <TextureImage texture={image().key} style={{ width: 20, height: 20, objectFit: "cover" }} />}
         </If>
       </View>
-      <Text class="flex-1 text-[13px] text-foreground line-clamp-1">{name()}</Text>
-      <If when={props.label}><Text class="max-w-40 text-xs text-subtle line-clamp-1">{props.label}</Text></If>
+      <Text class="flex-1 text-(length:--text-body) text-foreground line-clamp-1">{name()}</Text>
+      <If when={props.label}><Text class="max-w-40 text-(length:--text-small) text-subtle line-clamp-1">{props.label}</Text></If>
     </View>
   );
 }

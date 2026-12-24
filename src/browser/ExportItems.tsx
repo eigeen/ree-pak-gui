@@ -47,7 +47,7 @@ export function ShortcutItem(props: { label: string; keys?: string; disabled?: b
   return (
     <MenuItem accessibilityLabel={props.label} disabled={props.disabled} onSelect={props.onSelect}>
       <View class="flex-1 flex-row items-center gap-6">
-        <Text class="flex-1 text-[13px] text-foreground line-clamp-1">{props.label}</Text>
+        <Text class="flex-1 text-(length:--text-body) text-foreground line-clamp-1">{props.label}</Text>
         <If when={props.keys}>
           <MenuShortcut>{props.keys}</MenuShortcut>
         </If>

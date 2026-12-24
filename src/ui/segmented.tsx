@@ -32,7 +32,7 @@ export function Segmented<T extends string>(props: {
           >
             <If
               when={option().icon}
-              else={<Text class="text-[13px] text-muted-foreground group-selected:text-foreground">{option().label}</Text>}
+              else={<Text class="text-(length:--text-body) text-muted-foreground group-selected:text-foreground">{option().label}</Text>}
             >
               {(icon) => <Icon icon={icon()} size={15} tint={option().value === props.value ? colors.foreground : colors.mutedForeground} />}
             </If>

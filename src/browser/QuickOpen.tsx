@@ -106,7 +106,7 @@ function Finder(props: { archive: Archive }) {
         </View>
         <If when={rows().length} else={
           <If when={text().trim() && !found.loading()}>
-            <Text class="px-4 pb-4 text-[13px] text-muted-foreground">{t("quick.empty")}</Text>
+            <Text class="px-4 pb-4 text-(length:--text-body) text-muted-foreground">{t("quick.empty")}</Text>
           </If>
         }>
           <View class="px-1.5 pb-1.5">
@@ -125,8 +125,8 @@ function Finder(props: { archive: Archive }) {
                   onPress={({ modifiers }) => choose(row(), modifiers.control || modifiers.platform)}
                 >
                   <Icon icon={File} size={14} weight={1.5} tint={token("muted-foreground") as string} />
-                  <Marked class="shrink-0 text-[13px] text-foreground line-clamp-1" name={row().name} mark={/\s/.test(text().trim()) ? null : text().trim() || null} />
-                  <Text class="flex-1 text-xs text-subtle line-clamp-1" style={{ textOverflow: "ellipsis-start" }}>{repeated().has(row().name) ? folderOf(row()) : ""}</Text>
+                  <Marked class="shrink-0 text-(length:--text-body) text-foreground line-clamp-1" name={row().name} mark={/\s/.test(text().trim()) ? null : text().trim() || null} />
+                  <Text class="flex-1 text-(length:--text-small) text-subtle line-clamp-1" style={{ textOverflow: "ellipsis-start" }}>{repeated().has(row().name) ? folderOf(row()) : ""}</Text>
                 </View>
               )}
             </List>

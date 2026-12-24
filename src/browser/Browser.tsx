@@ -103,7 +103,7 @@ function Trail() {
   const step = (node: number) => (
     <>
       <BaseButton accessibilityLabel={name(node)} onPress={() => navigate(node)} class="h-7 shrink justify-center rounded-lg px-1.5 hover:bg-hover active:bg-pressed">
-        <Text class="text-[13px] text-muted-foreground line-clamp-1">{name(node)}</Text>
+        <Text class="text-(length:--text-body) text-muted-foreground line-clamp-1">{name(node)}</Text>
       </BaseButton>
       {separator()}
     </>
@@ -111,7 +111,7 @@ function Trail() {
   return (
     <View role="navigation" accessibilityLabel={t("browser.trail")} class="shrink flex-row items-center">
       <If when={"pak" in currentPlace()}>
-        <Text class="px-1.5 text-[13px] text-muted-foreground">{t("sidebar.paks")}</Text>
+        <Text class="px-1.5 text-(length:--text-body) text-muted-foreground">{t("sidebar.paks")}</Text>
         {separator()}
       </If>
       <Each of={head()}>{(node) => step(node())}</Each>
@@ -135,7 +135,7 @@ function Trail() {
         {separator()}
       </If>
       <Each of={tail()}>{(node) => step(node())}</Each>
-      <Text class="max-w-56 shrink-0 px-1.5 text-[13px] font-semibold text-foreground line-clamp-1">{current()}</Text>
+      <Text class="max-w-56 min-w-12 shrink px-1.5 text-(length:--text-body) font-semibold text-foreground line-clamp-1">{current()}</Text>
       <If when={bookmarkable()}>{(node) => <BookmarkButton node={node()} />}</If>
     </View>
   );
@@ -252,7 +252,7 @@ function Bar() {
     <TopBar>
       <View class="flex-row items-center gap-2.5 px-5" style={sidebarShown() ? { width: settings().sidebarWidth } : {}}>
         <Icon icon={Package} size={16} tint={token("accent-text") as string} />
-        <Text class="flex-1 text-[14px] font-semibold text-foreground line-clamp-1">{appInfo().name}</Text>
+        <Text class="flex-1 text-(length:--text-item) font-semibold text-foreground line-clamp-1">{appInfo().name}</Text>
       </View>
       <Controls>
         <ToolbarButton icon={PanelLeft} label={settings().sidebarOpen ? t("browser.hideSidebar") : t("browser.showSidebar")} onPress={toggleSidebar} />
@@ -264,7 +264,7 @@ function Bar() {
         <Trail />
       </Controls>
       <View class="min-w-6 flex-1" />
-      <Controls class="w-[340px] pe-2">
+      <Controls class="w-[340px] min-w-32 shrink pe-2">
         <SearchField />
       </Controls>
       <Controls>
@@ -357,11 +357,11 @@ function StatusBar() {
   };
   return (
     <View class="h-7 flex-row items-center gap-4 ps-4 pe-2">
-      <Text class="text-xs text-subtle">
+      <Text class="text-(length:--text-small) text-subtle">
         {itemCount(count())}
       </Text>
       <If when={selectionSize() > 0}>
-        <Text class="shrink text-xs text-subtle line-clamp-1">
+        <Text class="shrink text-(length:--text-small) text-subtle line-clamp-1">
           {folder() ? t("browser.holds", { count: formatCount(folder()!.fileCount), size: formatSize(folder()!.size) }) : t("browser.selected", { count: formatCount(selectionSize()) })}
         </Text>
       </If>

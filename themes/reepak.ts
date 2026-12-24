@@ -12,6 +12,9 @@ import { shadcn } from "./shadcn";
 
 type Mode = "light" | "dark";
 
+/** The sizes of text, as tokens: the user's choice scales them (`AppFonts`). */
+export const textSizes = { "text-note": "11px", "text-small": "12px", "text-body": "13px", "text-item": "14px", "text-title": "15px" };
+
 const INK = { light: "#1c1c1e", dark: "#ececee" } as const;
 const PAPER = { light: "#fbfbfc", dark: "#232325" } as const;
 const OVERLAY = { light: "#ffffff", dark: "#2c2c2f" } as const;

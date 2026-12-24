@@ -58,7 +58,7 @@ function Conflicts(props: { job: OutputTask; count: number }) {
   return (
     <>
       <View class="px-5 pt-4 pb-3">
-        <Text class="text-[15px] font-semibold text-foreground">{t("conflicts.title", { count: formatCount(props.count) })}</Text>
+        <Text class="text-(length:--text-title) font-semibold text-foreground">{t("conflicts.title", { count: formatCount(props.count) })}</Text>
       </View>
       <View class="h-8 flex-row items-center px-5">
         <Box
@@ -67,10 +67,10 @@ function Conflicts(props: { job: OutputTask; count: number }) {
           indeterminate={kept().size > 0 && kept().size < props.count}
           onChange={(replace) => kept.set(replace ? new Set() : new Set(all()))}
         />
-        <Text class="flex-1 ps-2.5 text-xs text-subtle">{t("conflicts.file")}</Text>
-        <Text class={`${SIZE} text-xs text-subtle`}>{t("conflicts.existing")}</Text>
-        <Text class={`${TIME} text-xs text-subtle`}>{t("conflicts.modified")}</Text>
-        <Text class={`${SIZE} text-xs text-subtle`}>{t("conflicts.incoming")}</Text>
+        <Text class="flex-1 ps-2.5 text-(length:--text-small) text-subtle">{t("conflicts.file")}</Text>
+        <Text class={`${SIZE} text-(length:--text-small) text-subtle`}>{t("conflicts.existing")}</Text>
+        <Text class={`${TIME} text-(length:--text-small) text-subtle`}>{t("conflicts.modified")}</Text>
+        <Text class={`${SIZE} text-(length:--text-small) text-subtle`}>{t("conflicts.incoming")}</Text>
       </View>
       {/* As tall as its rows, up to a dozen; more scroll. */}
       <List
@@ -83,12 +83,12 @@ function Conflicts(props: { job: OutputTask; count: number }) {
         {(row, index) => (
           <View class="flex-row items-center px-5" style={{ height: ROW_HEIGHT }}>
             <Box label={row().path} checked={!kept().has(index())} onChange={(replace) => toggle(index(), replace)} />
-            <Text class="flex-1 ps-2.5 text-xs text-foreground line-clamp-1">{row().path}</Text>
-            <Text class={`${SIZE} text-xs text-subtle`}>{formatSize(row().existingSize)}</Text>
-            <Text class={`${TIME} text-xs text-subtle`}>
+            <Text class="flex-1 ps-2.5 text-(length:--text-small) text-foreground line-clamp-1">{row().path}</Text>
+            <Text class={`${SIZE} text-(length:--text-small) text-subtle`}>{formatSize(row().existingSize)}</Text>
+            <Text class={`${TIME} text-(length:--text-small) text-subtle`}>
               {row().existingModified != null ? formatTime(row().existingModified!) : ""}
             </Text>
-            <Text class={`${SIZE} text-xs text-foreground`}>{formatSize(row().size)}</Text>
+            <Text class={`${SIZE} text-(length:--text-small) text-foreground`}>{formatSize(row().size)}</Text>
           </View>
         )}
       </List>

@@ -102,7 +102,7 @@ function Status(props: { state: ExportState; onDetails: (summary: ExportSummary)
       <If when={phase("failed")}>
         {(failed) => (
           <>
-            <Text class="text-[13px] text-destructive line-clamp-1">{failed().error}</Text>
+            <Text class="text-(length:--text-body) text-destructive line-clamp-1">{failed().error}</Text>
             <Dismiss />
           </>
         )}
@@ -120,7 +120,7 @@ function Running(props: { status: ExportStatus | null }) {
   };
   return (
     <>
-      <Text class="text-[13px] text-foreground line-clamp-1">
+      <Text class="text-(length:--text-body) text-foreground line-clamp-1">
         {props.status
           ? t("export.running", {
               done: formatCount(props.status.filesDone),
@@ -150,9 +150,9 @@ function Done(props: { summary: ExportSummary; onDetails: () => void }) {
   };
   return (
     <>
-      <Text class="text-[13px] text-foreground line-clamp-1">{text()}</Text>
+      <Text class="text-(length:--text-body) text-foreground line-clamp-1">{text()}</Text>
       <If when={summary().failedCount > 0}>
-        <Text class="text-[13px] text-destructive line-clamp-1">{t("export.failures", { count: formatCount(summary().failedCount) })}</Text>
+        <Text class="text-(length:--text-body) text-destructive line-clamp-1">{t("export.failures", { count: formatCount(summary().failedCount) })}</Text>
         <Button variant="ghost" size="sm" onPress={props.onDetails}>{t("export.details")}</Button>
       </If>
       <If when={summary().files > 0}>
@@ -185,20 +185,20 @@ function FailuresDialog(props: { summary: ExportSummary | null; onClose: () => v
       style={dialogShadow()}
     >
       <View class="h-12 flex-row items-center ps-5 pe-3">
-        <Text class="flex-1 text-[15px] font-semibold text-foreground">{t("export.failuresTitle")}</Text>
+        <Text class="flex-1 text-(length:--text-title) font-semibold text-foreground">{t("export.failuresTitle")}</Text>
         <ToolbarButton size="sm" icon={X} label={t("export.dismiss")} onPress={props.onClose} />
       </View>
       <Scroll class="shrink" contentClass="px-5 pb-5">
         <Each of={summary()?.failures ?? []}>
           {(failure) => (
             <View class="gap-0.5 border-b border-border py-2 last:border-b-0">
-              <Text class="text-xs text-foreground">{failure().path}</Text>
-              <Text class="text-[13px] text-muted-foreground">{failure().error}</Text>
+              <Text class="text-(length:--text-small) text-foreground">{failure().path}</Text>
+              <Text class="text-(length:--text-body) text-muted-foreground">{failure().error}</Text>
             </View>
           )}
         </Each>
         <If when={(summary()?.failedCount ?? 0) > (summary()?.failures.length ?? 0)}>
-          <Text class="pt-2 text-[13px] text-muted-foreground">
+          <Text class="pt-2 text-(length:--text-body) text-muted-foreground">
             {t("export.failuresMore", { count: formatCount((summary()?.failedCount ?? 0) - (summary()?.failures.length ?? 0)) })}
           </Text>
         </If>

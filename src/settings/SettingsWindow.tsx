@@ -13,9 +13,10 @@ import { clearListCache } from "../lists";
 import { currentArchive } from "../store";
 import { Icon, Info, X, type IconNode } from "@/lib/ui/icons";
 import { Segmented } from "../ui/segmented";
-import { Sliders } from "../ui/glyphs";
+import { Letters, Sliders } from "../ui/glyphs";
+import { FontsPane } from "./FontsPane";
 import { Group, Choice, Row } from "./parts";
-import { settings, updateSettings, type Appearance, type Language, type OtherPartsChoice } from "./store";
+import { settings, updateSettings, ZOOMS, type Appearance, type Language, type OtherPartsChoice } from "./store";
 import { checkForUpdates } from "../update";
 import { DIALOG, dialogShadow, VEIL } from "../ui/chrome";
 import { glides } from "../ui/motion";
@@ -31,6 +32,7 @@ interface Pane {
 
 const PANES: Pane[] = [
   { label: () => t("settings.general"), icon: Sliders, view: GeneralPane },
+  { label: () => t("settings.fonts"), icon: Letters, view: FontsPane },
   { label: () => t("settings.about"), icon: Info, view: AboutPane },
 ];
 
@@ -62,14 +64,14 @@ export function SettingsWindow() {
               class={`mb-0.5 h-8 flex-row items-center gap-2.5 rounded-lg px-2.5 ${pane() === item() ? "" : "hover:bg-hover active:bg-pressed"}`}
             >
               <Icon icon={item().icon} size={16} tint={token(pane() === item() ? "accent-text" : "muted-foreground") as string} />
-              <Text class="text-[13px] text-foreground">{item().label()}</Text>
+              <Text class="text-(length:--text-body) text-foreground">{item().label()}</Text>
             </BaseButton>
           )}
         </Each>
       </View>
       <View class="flex-1">
         <View class="h-12 flex-row items-center px-6 pt-1">
-          <Text class="flex-1 text-[15px] font-semibold text-foreground">{pane().label()}</Text>
+          <Text class="flex-1 text-(length:--text-title) font-semibold text-foreground">{pane().label()}</Text>
           <ToolbarButton size="sm" icon={X} label={t("settings.close")} onPress={() => shown.set(false)} />
         </View>
         <Scroll class="flex-1" contentClass="gap-5 px-6 pt-2 pb-6">
@@ -127,7 +129,7 @@ function DecoderGroup() {
           )}
         </If>
       </Row>
-      <If when={decoderError()}><Text class="py-1 text-xs text-destructive">{decoderError()}</Text></If>
+      <If when={decoderError()}><Text class="py-1 text-(length:--text-small) text-destructive">{decoderError()}</Text></If>
     </Group>
   );
 }
@@ -208,8 +210,8 @@ function LocationRow() {
         </If>
         <OpenFolder path={folder} />
       </Row>
-      <If when={missing()}>{(lost) => <Text class="py-1 text-xs text-warning">{t("settings.locationMissing", { folder: lost() })}</Text>}</If>
-      <If when={failed()}><Text class="py-1 text-xs text-destructive">{failed()}</Text></If>
+      <If when={missing()}>{(lost) => <Text class="py-1 text-(length:--text-small) text-warning">{t("settings.locationMissing", { folder: lost() })}</Text>}</If>
+      <If when={failed()}><Text class="py-1 text-(length:--text-small) text-destructive">{failed()}</Text></If>
     </>
   );
 }
@@ -286,6 +288,14 @@ function DisplayGroup() {
           ]}
         />
       </Row>
+      <Row label={t("settings.zoom")}>
+        <Choice
+          label={t("settings.zoom")}
+          value={String(settings().zoom)}
+          onChange={(zoom) => updateSettings({ zoom: Number(zoom) })}
+          options={ZOOMS.map((zoom) => ({ value: String(zoom), label: `${zoom}%` }))}
+        />
+      </Row>
       <Row label={t("settings.language")}>
         <Choice<Language>
           label={t("settings.language")}
@@ -308,9 +318,9 @@ function AboutPane() {
   return (
     <>
       <View class="items-center gap-1 py-2">
-        <Text class="text-[15px] font-semibold text-foreground">{app.name}</Text>
+        <Text class="text-(length:--text-title) font-semibold text-foreground">{app.name}</Text>
         <If when={app.version}>
-          {(version) => <Text class="text-[13px] text-muted-foreground">{t("settings.version", { version: version() })}</Text>}
+          {(version) => <Text class="text-(length:--text-body) text-muted-foreground">{t("settings.version", { version: version() })}</Text>}
         </If>
       </View>
       <Group>

@@ -106,7 +106,7 @@ export function FindBar(props: {
         onSubmit={() => props.onStep(1)}
         onBlur={props.onClose}
       />
-      <Text class={`text-xs ${props.found.total === 0 && props.found.text ? "text-destructive" : "text-muted-foreground"}`}>{count()}</Text>
+      <Text class={`text-(length:--text-small) ${props.found.total === 0 && props.found.text ? "text-destructive" : "text-muted-foreground"}`}>{count()}</Text>
       <ToolbarButton size="sm" icon={X} label={t("find.close")} onPress={props.onClose} />
     </View>
   );

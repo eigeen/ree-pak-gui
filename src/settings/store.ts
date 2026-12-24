@@ -1,6 +1,9 @@
 // The app's settings: one JSON value in the app's storage, applied as it is loaded and each time it changes.
 import { setColorScheme, signal, Storage } from "nsh";
 import { setLocale } from "nsh/i18n";
+import { Zoom } from "ree-native";
+
+import { DEFAULT_FONTS, DEFAULT_SIZES, type FontChoice, type FontSizes } from "./fonts";
 
 export type Appearance = "system" | "light" | "dark";
 /** `system` follows the user's language; the others are the app's `locales/`. */
@@ -12,6 +15,10 @@ export type ThumbnailSize = "small" | "medium" | "large";
 export interface Settings {
   appearance: Appearance;
   language: Language;
+  fonts: FontChoice;
+  fontSizes: FontSizes;
+  /** The size of everything, in percent. */
+  zoom: number;
   /** The widths of the sidebar and the listing, in points; the viewer takes the rest. */
   sidebarWidth: number;
   listWidth: number;
@@ -33,6 +40,9 @@ const KEY = "settings";
 const DEFAULTS: Settings = {
   appearance: "system",
   language: "system",
+  fonts: DEFAULT_FONTS,
+  fontSizes: DEFAULT_SIZES,
+  zoom: 100,
   sidebarWidth: 248,
   listWidth: 440,
   sidebarOpen: true,
@@ -60,6 +70,14 @@ export function updateSettings(patch: Partial<Settings>) {
   save();
 }
 
+/** At the largest the smallest window still fits a full HD screen. */
+export const ZOOMS = [75, 90, 100, 110, 125, 150, 175];
+/** Zooms a step in or out, or back to the size as made. */
+export function zoomBy(step: 1 | -1 | 0) {
+  const at = ZOOMS.indexOf(current().zoom) + step;
+  updateSettings({ zoom: step === 0 ? 100 : ZOOMS[Math.max(0, Math.min(ZOOMS.length - 1, at))] });
+}
+
 /** A pane dragged to a new size: saved once the drag rests, not at every step of it. */
 export function resizePane(patch: Partial<Pick<Settings, "sidebarWidth" | "listWidth" | "usesHeight">>) {
   current.set({ ...current(), ...patch });
@@ -74,5 +92,6 @@ function save() {
 
 function apply(next: Settings) {
   setColorScheme(next.appearance);
+  Zoom.set(next.zoom);
   setLocale(next.language === "system" ? null : next.language);
 }

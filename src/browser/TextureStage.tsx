@@ -208,7 +208,7 @@ export function TextureStage(props: { archive: Archive; node: number }) {
         </If>
         <If when={!texture()}>
           <View class="flex-1 items-center justify-center">
-            <Text class="text-[13px] text-muted-foreground">{failed() ? t("preview.decodeFailed") : t("browser.loading")}</Text>
+            <Text class="text-(length:--text-body) text-muted-foreground">{failed() ? t("preview.decodeFailed") : t("browser.loading")}</Text>
           </View>
         </If>
       </View>
@@ -216,8 +216,8 @@ export function TextureStage(props: { archive: Archive; node: number }) {
         <If when={texture()}>
           {(tex) => (
             <>
-              <Text class="text-[13px] text-foreground">{`${tex().width} × ${tex().height}`}</Text>
-              <If when={stage().width >= NAMED}><Text class="text-[13px] text-muted-foreground">{tex().format}</Text></If>
+              <Text class="text-(length:--text-body) text-foreground">{`${tex().width} × ${tex().height}`}</Text>
+              <If when={stage().width >= NAMED}><Text class="text-(length:--text-body) text-muted-foreground">{tex().format}</Text></If>
             </>
           )}
         </If>
@@ -240,7 +240,7 @@ export function TextureStage(props: { archive: Archive; node: number }) {
           <BarButton label={t("viewer.fit")} onPress={fit} />
           <BarButton label={t("viewer.actual")} onPress={() => actualSize()} />
         </If>
-        <Text class="w-11 text-end text-[13px] text-muted-foreground">{`${Math.round(view().zoom * scaleFactor * 100)}%`}</Text>
+        <Text class="w-11 text-end text-(length:--text-body) text-muted-foreground">{`${Math.round(view().zoom * scaleFactor * 100)}%`}</Text>
       </View>
     </>
   );
@@ -249,7 +249,7 @@ export function TextureStage(props: { archive: Archive; node: number }) {
 function BarButton(props: { label: string; onPress: () => void }) {
   return (
     <BaseButton accessibilityLabel={props.label} onPress={props.onPress} class={`h-6 justify-center rounded px-2 hover:bg-hover active:bg-pressed`}>
-      <Text class="text-[13px] text-foreground">{props.label}</Text>
+      <Text class="text-(length:--text-body) text-foreground">{props.label}</Text>
     </BaseButton>
   );
 }

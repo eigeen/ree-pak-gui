@@ -121,7 +121,7 @@ function ModelBar(props: { session: ModelSession }) {
     <View class="h-10 flex-row items-center gap-1">
       <If when={s().model()?.hasBones}><MotionButton session={s().motion} /></If>
       <MeshMenu meshes={meshes()} hidden={s().hidden()} onChange={(next) => s().hidden.set(next)} />
-      <Text class="flex-1 text-xs text-subtle line-clamp-1">{materialCount() === 1 ? t("model.oneMaterial") : t("preview.materials", { count: formatCount(materialCount()) })}</Text>
+      <Text class="flex-1 text-(length:--text-small) text-subtle line-clamp-1">{materialCount() === 1 ? t("model.oneMaterial") : t("preview.materials", { count: formatCount(materialCount()) })}</Text>
       <Button variant="ghost" size="sm" onPress={() => s().camera.set(START)}>{t("model.reset")}</Button>
       <Menu>
         <MenuTrigger>
@@ -159,7 +159,7 @@ function ModelCanvas(props: { session: ModelSession; class: string; onDoublePres
   return (
     <If when={s().failed() ? null : s().model()} else={
       <View class="flex-1 items-center justify-center">
-        <Text class="text-[13px] text-muted-foreground">{s().failed() ? t("preview.modelFailed") : t("browser.loading")}</Text>
+        <Text class="text-(length:--text-body) text-muted-foreground">{s().failed() ? t("preview.modelFailed") : t("browser.loading")}</Text>
       </View>
     }>
       {(m) => (
@@ -270,8 +270,8 @@ function MeshMenu(props: { meshes: MeshInfo[]; hidden: Set<number>; onChange: (n
                       collapsed.set(next);
                     }}>
                       <Icon icon={folded() ? ChevronRight : ChevronDown} size={12} tint={token("muted-foreground") as string} />
-                      <Text class="flex-1 text-[13px] font-medium text-foreground line-clamp-1">{group().name}</Text>
-                      <Text class="px-2 text-xs text-subtle">{`${visible()}/${group().rows.length}`}</Text>
+                      <Text class="flex-1 text-(length:--text-body) font-medium text-foreground line-clamp-1">{group().name}</Text>
+                      <Text class="px-2 text-(length:--text-small) text-subtle">{`${visible()}/${group().rows.length}`}</Text>
                     </BaseButton>
                   </View>
                   <If when={!folded()}>
@@ -279,7 +279,7 @@ function MeshMenu(props: { meshes: MeshInfo[]; hidden: Set<number>; onChange: (n
                       {(row) => (
                         <View class="flex-row items-center ps-5 pe-2">
                           <CheckBox label={t("model.toggle", { name: row().name })} checked={!props.hidden.has(row().index)} onPress={() => toggle([row()])} />
-                          <Text class="flex-1 text-xs text-foreground line-clamp-1">{row().name}</Text>
+                          <Text class="flex-1 text-(length:--text-small) text-foreground line-clamp-1">{row().name}</Text>
                         </View>
                       )}
                     </Each>

@@ -164,9 +164,9 @@ export function TextSearchPane(props: { archive: Archive }) {
         )}
       </List>
       <View class="h-7 flex-row items-center gap-3 px-4">
-        <Text class="shrink text-xs text-subtle line-clamp-1">{summary()}</Text>
+        <Text class="shrink text-(length:--text-small) text-subtle line-clamp-1">{summary()}</Text>
         <View class="flex-1" />
-        <Text class="text-xs text-subtle">{progress()}</Text>
+        <Text class="text-(length:--text-small) text-subtle">{progress()}</Text>
       </View>
     </View>
   );
@@ -201,16 +201,16 @@ function FoundRow(props: { line: FoundLine; words: string; at: boolean; focused:
         >
           <If when={isFile()} else={
             <>
-              <Marked class={`min-w-0 flex-1 text-foreground line-clamp-1 ${isName() ? "font-mono text-xs" : "text-[13px]"}`} name={main()} mark={props.words} />
+              <Marked class={`min-w-0 flex-1 text-foreground line-clamp-1 ${isName() ? "font-mono text-(length:--text-small)" : "text-(length:--text-body)"}`} name={main()} mark={props.words} />
               <View class="shrink" style={{ maxWidth: "38%" }}>
-                <Marked class={`text-xs text-subtle line-clamp-1 ${line().kind === "type" ? "" : "font-mono"}`} name={of()} mark={line().kind === "type" ? null : props.words} />
+                <Marked class={`text-(length:--text-small) text-subtle line-clamp-1 ${line().kind === "type" ? "" : "font-mono"}`} name={of()} mark={line().kind === "type" ? null : props.words} />
               </View>
             </>
           }>
             <Icon icon={File} size={14} weight={1.5} tint={token("muted-foreground") as string} />
-            <Text class="shrink-0 text-[13px] text-foreground line-clamp-1" style={{ maxWidth: "70%" }}>{main()}</Text>
-            <Text class="min-w-0 flex-1 text-xs text-subtle line-clamp-1" style={{ textOverflow: "ellipsis-start" }}>{of()}</Text>
-            <Text class="shrink-0 text-xs text-subtle">{formatCount(line().count)}</Text>
+            <Text class="shrink-0 text-(length:--text-body) text-foreground line-clamp-1" style={{ maxWidth: "70%" }}>{main()}</Text>
+            <Text class="min-w-0 flex-1 text-(length:--text-small) text-subtle line-clamp-1" style={{ textOverflow: "ellipsis-start" }}>{of()}</Text>
+            <Text class="shrink-0 text-(length:--text-small) text-subtle">{formatCount(line().count)}</Text>
           </If>
         </View>
       }
