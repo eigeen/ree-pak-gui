@@ -4,7 +4,7 @@
   "version": "0.7.0",
   "build": 1,
   "icon": "./assets/icon.png",
-  "updater": { "github": "eigeen/ree-pak-gui-update" },
+  "updater": { "github": "eigeen/ree-pak-gui" },
   "dependencies": {
     "ree-native": {
       "path": "ext/ree-native"

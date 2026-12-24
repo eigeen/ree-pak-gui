@@ -265,7 +265,7 @@ settings:
   changeLocation: Change…
   defaultLocation: Restore default
   moveFailed: "Could not move: %{reason}"
-  moveInside: Choose a folder outside the current logs, tools and cache folders
+  moveInside: Choose a folder outside the app's own and the current logs, tools and cache folders
   locationMissing: "%{folder} is not available; using the default location for now"
   openStorage: Open
   openFolder: Open folder

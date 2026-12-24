@@ -11,8 +11,6 @@ on:
 
 env:
   CARGO_TARGET_DIR: ${{ github.workspace }}/target
-  # A token that can write releases of eigeen/ree-pak-gui-update; without it that release is uploaded by hand.
-  UPDATE_REPO_TOKEN: ${{ secrets.UPDATE_REPO_TOKEN }}
 
 jobs:
   build:
@@ -59,19 +57,15 @@ jobs:
 
       - name: Test
         run: |
-          cargo test --manifest-path crates/ree-rsz/Cargo.toml
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cargo test --manifest-path crates/ree-pak-browser/Cargo.toml
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cargo test --manifest-path crates/legacy-bridge/Cargo.toml
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          foreach ($crate in Get-ChildItem crates -Directory) {
+            cargo test --manifest-path "$crate/Cargo.toml"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
 
       - name: Package
         if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
         id: package
         run: ./scripts/release.ps1 -Out dist
-        env:
-          GITHUB_REF_NAME: ${{ github.ref_name }}
 
       - name: Upload build artifacts
         if: steps.package.outcome == 'success'
@@ -82,7 +76,7 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - name: Draft the release here
+      - name: Draft the release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
@@ -90,18 +84,5 @@ jobs:
           name: ${{ github.ref_name }}
           draft: true
           body_path: dist/notes.md
-          files: ${{ steps.package.outputs.main_files }}
-          fail_on_unmatched_files: true
-
-      - name: Draft the release in the update repository
-        if: startsWith(github.ref, 'refs/tags/v') && env.UPDATE_REPO_TOKEN != ''
-        uses: softprops/action-gh-release@v2
-        with:
-          repository: eigeen/ree-pak-gui-update
-          token: ${{ env.UPDATE_REPO_TOKEN }}
-          tag_name: ${{ github.ref_name }}
-          name: ${{ github.ref_name }}
-          draft: true
-          body_path: dist/notes.md
-          files: ${{ steps.package.outputs.update_files }}
+          files: ${{ steps.package.outputs.files }}
           fail_on_unmatched_files: true

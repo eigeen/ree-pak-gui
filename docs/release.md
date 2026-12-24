@@ -1,47 +1,49 @@
 # Releasing
 
-## Steps
-
 1. Raise `version` (and `build`) in `nsh.json` and add its section to `CHANGELOG.md`; the release notes are that section.
-2. Push the tag `v<version>`. CI checks, tests and runs `scripts/release.ps1`, then drafts the releases below.
-3. Look over both drafts and publish them. An update is offered only once its release is published: the app reads
-   `releases/latest/download/latest.json` of the update repository, which skips drafts.
+2. Push the tag `v<version>`. CI checks, tests, runs `scripts/release.ps1` and drafts the release.
+3. Look over the draft and publish it. An update is offered only then: the app reads
+   `releases/latest/download/latest.json`, which skips drafts and prereleases.
 
-`scripts/release.ps1` runs the same way on a Windows machine with nsh, Rust and Inno Setup 6, and prints which file goes
-to which release.
+| File | For |
+| --- | --- |
+| `ree-pak-tool-<v>-setup.exe` | Installing by hand |
+| `ree-pak-tool-<v>-windows-x86_64.zip` | Running from any folder, and the app's own updates |
+| `latest.json` | The app's update check |
 
-## Where the files go
-
-| Release | Files | For |
-| --- | --- | --- |
-| `eigeen/ree-pak-gui-update` | `ree-pak-tool-<v>-windows-x86_64.zip`, `latest.json` | The app's own updates (`nsh.json` `"updater"`) |
-| | `ree-pak-gui-v<v>-x86_64-pc-windows-msvc.zip` | 0.6, whose updater reads this repository |
-| `eigeen/ree-pak-gui` | `ree-pak-tool-<v>-setup.exe`, `ree-pak-tool-<v>-portable.zip` | Downloads by hand |
-| | `ree-pak-gui-v<v>-windows-x86_64.exe` | 0.5, whose updater reads this repository |
-
-CI uploads the update repository's draft itself when the secret `UPDATE_REPO_TOKEN` holds a token that can write its
-releases; otherwise upload those files by hand from the build's artifact.
-
-The main repository's release holds no other file naming both `windows` and `x86_64`: 0.5 takes the first such asset
-as its new executable.
+`scripts/release.ps1` runs the same way on a Windows machine with nsh, Rust and Inno Setup 6.
 
 ## Moving users of the single-file app
 
-Up to 0.6 the app was one executable that replaced itself. The packaged app is a folder, so their updaters get the
-bridge (`crates/legacy-bridge`) instead: an executable named `ree-pak-gui.exe` that carries the packaged app. On its
-first run it unpacks `REE Pak Tool\` beside itself and starts it; afterwards it only starts it, so the user's shortcut
-keeps working while the packaged app updates itself in its folder.
+Up to 0.6 the app was one executable that replaced itself; the packaged app is a folder. Version 0.6.1 moves its users: it
+is the bridge (`crates/legacy-bridge`), an executable that carries the packaged app. On its first run it unpacks
+`REE Pak Tool\` beside itself and starts it; afterwards it only starts it, so the user's shortcut keeps working while the
+packaged app updates itself.
 
-- 0.6 checks the update repository's releases for an asset naming its target triple.
-- 0.5 checks the main repository's releases for an asset naming `windows` and `x86_64`.
-- 0.4 and before read `update.json` in the update repository's `main` branch: point it at the main repository's
-  latest release, where they download by hand.
+It is released once, after 0.7.0:
 
-The bridge is needed in one release only: an old version that finds it moves to that release's app, which then
-updates itself. Each later release may leave it out.
+1. Run `scripts/bridge.ps1 -App <the zip of the 0.7.0 release>`.
+2. Publish its zip as `v0.6.1` in `eigeen/ree-pak-gui-update`, with `crates/legacy-bridge/RELEASE.md` as the notes, which
+   0.6 shows before updating.
 
-Settings of the old app (`ree-pak-tools\` beside its executable) are not carried over: its language and theme were the
-only ones the new app has, and both default to the system's.
+How the old versions find it:
+
+- 0.6.0 checks the releases of the update repository and prefers a later 0.6.x to anything newer. Its Linux and macOS
+  builds find no file there and stay.
+- 0.4 reads `update.json` in that repository, which moves it to the 0.6.0 released there, and from there on as above.
+  Leave that file and that release as they are.
+- 0.5 checks the main repository but cannot install what it finds, 0.6.0 included. Its users download by hand.
+
+That repository gets no releases after 0.6.1; it keeps serving the file name lists.
+
+## How the app updates itself
+
+- It checks at startup, and from Settings. A startup check shows a window only for a newer version, and not for one the
+  user chose to skip.
+- The installer installs for the user alone, so the app can replace its own folder without administrator rights. In a
+  folder it cannot write, the window opens the download instead.
+- An update replaces everything in the app's folder. Settings, logs and caches are in the user's application data, or
+  in the folder chosen in Settings, which cannot be inside the app's.
 
 ## Signing updates
 

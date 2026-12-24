@@ -265,7 +265,7 @@ settings:
   changeLocation: 更改…
   defaultLocation: 恢复默认
   moveFailed: "未能移动：%{reason}"
-  moveInside: 请选择当前存储位置的日志、工具和缓存文件夹以外的位置
+  moveInside: 请选择应用自身以及当前日志、工具和缓存文件夹以外的位置
   locationMissing: "找不到 %{folder}，本次使用默认位置"
   openStorage: 打开
   openFolder: 打开文件夹

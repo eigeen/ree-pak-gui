@@ -129,7 +129,11 @@ fn relocate(target: Option<PathBuf>) -> Result<(), String> {
             return Err("Choose an absolute folder".into());
         }
         let root = now.root();
-        if folder != &root && PARTS.iter().any(|part| folder.starts_with(root.join(part))) {
+        // An update of the app replaces everything in its folder.
+        let app = std::env::current_exe().ok().and_then(|exe| exe.parent().map(Path::to_owned));
+        if app.is_some_and(|app| folder.starts_with(app))
+            || folder != &root && PARTS.iter().any(|part| folder.starts_with(root.join(part)))
+        {
             return Err(INSIDE.into());
         }
     }

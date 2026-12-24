@@ -12,7 +12,7 @@ use std::{
 /// The packaged app's directory, as the top directory of its zip.
 const APP_DIR: &str = "REE Pak Tool";
 const APP_EXE: &str = "REE Pak Tool.exe";
-const RELEASES: &str = "https://github.com/eigeen/ree-pak-gui-update/releases/latest";
+const RELEASES: &str = "https://github.com/eigeen/ree-pak-gui/releases/latest";
 
 static APP_ZIP: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/app.zip"));
 
