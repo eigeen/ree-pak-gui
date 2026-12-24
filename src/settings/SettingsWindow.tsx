@@ -19,6 +19,7 @@ import { settings, updateSettings, type Appearance, type Language, type OtherPar
 import { checkForUpdates } from "../update";
 import { DIALOG, dialogShadow, VEIL } from "../ui/chrome";
 import { glides } from "../ui/motion";
+import { ToolbarButton } from "../ui/toolbar";
 
 const HOMEPAGE = "https://github.com/eigeen/ree-pak-gui";
 
@@ -69,13 +70,7 @@ export function SettingsWindow() {
       <View class="flex-1">
         <View class="h-12 flex-row items-center px-6 pt-1">
           <Text class="flex-1 text-[15px] font-semibold text-foreground">{pane().label()}</Text>
-          <BaseButton
-            accessibilityLabel={t("settings.close")}
-            onPress={() => shown.set(false)}
-            class="h-6 w-6 items-center justify-center rounded hover:bg-hover active:bg-pressed"
-          >
-            <Icon icon={X} size={14} tint={token("muted-foreground") as string} />
-          </BaseButton>
+          <ToolbarButton size="sm" icon={X} label={t("settings.close")} onPress={() => shown.set(false)} />
         </View>
         <Scroll class="flex-1" contentClass="gap-5 px-6 pt-2 pb-6">
           {() => pane().view()}

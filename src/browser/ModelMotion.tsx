@@ -12,6 +12,7 @@ import { popInStyles, popupSurface } from "@/lib/ui/popup";
 import { isExporting, writeOutput } from "../store";
 import { Download, Pause, Play } from "../ui/glyphs";
 import { formatCount } from "./format";
+import { hint } from "../ui/hint";
 
 const ROW_HEIGHT = 28;
 const NUDGE = 4;
@@ -161,7 +162,7 @@ function Files(props: { session: MotionSession }) {
           {(file) => (
             <BaseButton
               accessibilityLabel={file().name}
-              tooltip={file().folder}
+              tooltip={hint(file().folder)}
               class="mx-1 flex-row items-center rounded-lg px-2 hover:bg-hover active:bg-pressed"
               style={{ height: ROW_HEIGHT }}
               onPress={() => {
@@ -193,7 +194,7 @@ function FileMotions(props: { session: MotionSession }) {
   return (
     <View class="flex-1">
       <View class="h-10 flex-row items-center gap-1 px-1">
-        <Button size="sm" variant="ghost" icon={ChevronLeft} accessibilityLabel={t("motion.back")} tooltip={t("motion.back")} onPress={() => s().file.set(null)} />
+        <Button size="sm" variant="ghost" icon={ChevronLeft} accessibilityLabel={t("motion.back")} tooltip={hint(t("motion.back"))} onPress={() => s().file.set(null)} />
         <Text class="flex-1 text-[13px] font-medium text-foreground line-clamp-1">{s().file()?.name ?? ""}</Text>
         <If when={list().length > 0}><Text class="px-2 text-xs text-subtle">{formatCount(list().length)}</Text></If>
       </View>
@@ -239,6 +240,7 @@ export function MotionBar(props: { session: MotionSession }) {
       {(motion) => (
         <View class="flex-row items-center gap-1 pt-2">
           <Button variant="ghost" size="sm" icon={s().playing() ? Pause : Play} accessibilityLabel={s().playing() ? t("motion.pause") : t("motion.play")}
+            tooltip={hint(s().playing() ? t("motion.pause") : t("motion.play"))}
             onPress={() => s().playing.set(!s().playing())} />
           <View class="flex-1 gap-0.5 px-1">
             <View class="flex-row items-center gap-2">
@@ -263,7 +265,7 @@ export function MotionBar(props: { session: MotionSession }) {
           </View>
           <Menu>
             <MenuTrigger>
-              <Button variant="ghost" size="sm" icon={Download} disabled={isExporting()} accessibilityLabel={t("motion.export")} tooltip={t("motion.export")} />
+              <Button variant="ghost" size="sm" icon={Download} disabled={isExporting()} accessibilityLabel={t("motion.export")} tooltip={hint(t("motion.export"))} />
             </MenuTrigger>
             <MenuContent align="end" minWidth={220}>
               <MenuItem onSelect={() => exportAs("glb", motion().index)}>{t("motion.oneGlb")}</MenuItem>
@@ -273,7 +275,7 @@ export function MotionBar(props: { session: MotionSession }) {
               <MenuItem onSelect={() => exportAs("fbx", null)}>{t("motion.allFbx")}</MenuItem>
             </MenuContent>
           </Menu>
-          <Button variant="ghost" size="sm" icon={X} accessibilityLabel={t("motion.close")} tooltip={t("motion.close")} onPress={() => s().file.set(null)} />
+          <Button variant="ghost" size="sm" icon={X} accessibilityLabel={t("motion.close")} tooltip={hint(t("motion.close"))} onPress={() => s().file.set(null)} />
         </View>
       )}
     </If>

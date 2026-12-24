@@ -37,7 +37,8 @@ browser:
     other: "%{count} 项"
   selected: "已选 %{count} 项"
   holds: "%{count} 个文件，%{size}"
-  sidebar: 位置栏
+  hideSidebar: 收起位置栏（Ctrl+B）
+  showSidebar: 展开位置栏（Ctrl+B）
   paks: "%{count} 个 pak"
   column:
     name: 名称

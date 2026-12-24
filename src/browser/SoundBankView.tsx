@@ -14,6 +14,7 @@ import { isExporting, writeOutput } from "../store";
 import { CheckBox } from "../ui/CheckBox";
 import { Pause, Play } from "../ui/glyphs";
 import { formatCount, formatSize } from "./format";
+import { hint } from "../ui/hint";
 
 const ROW_HEIGHT = 28;
 /** Entries read from Rust in one call. */
@@ -274,6 +275,7 @@ function Transport(props: { playing: Playing | null; error: string | null; onTog
         <>
           <BaseButton
             accessibilityLabel={p().state === "playing" ? t("sound.pause") : t("sound.resume")}
+            tooltip={hint(p().state === "playing" ? t("sound.pause") : t("sound.resume"))}
             disabled={p().state === "decoding"}
             onPress={props.onToggle}
             class="h-7 w-7 items-center justify-center rounded hover:bg-hover active:bg-pressed"

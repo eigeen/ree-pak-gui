@@ -11,6 +11,7 @@ import { popInStyles, popupSurface } from "@/lib/ui/popup";
 import { List as ListIcon } from "../ui/glyphs";
 import { Segmented } from "../ui/segmented";
 import { line, logs, markRead, unread, type Level } from "./log";
+import { hint } from "../ui/hint";
 
 /** How far the panel travels as it comes up. */
 const NUDGE = 4;
@@ -39,7 +40,7 @@ export function LogButton() {
       trigger={
         <BaseButton
           accessibilityLabel={t("logs.title")}
-          tooltip={t("logs.title")}
+          tooltip={hint(t("logs.title"))}
           class="h-5 flex-row items-center gap-1 rounded px-1.5 hover:bg-hover active:bg-pressed"
         >
           <Icon icon={ListIcon} size={12} tint={token(tone()) as string} />

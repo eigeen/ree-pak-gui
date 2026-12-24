@@ -17,6 +17,7 @@ import { formatCount } from "./format";
 import { wantedLanguages } from "./languages";
 import { ObjectHover } from "./ObjectHover";
 import { useTools, type FileViewState } from "./viewerParts";
+import { hint } from "../ui/hint";
 
 /** The marks the editor gets at once, as it takes a limited number: of longer texts those around what is in view. */
 const MARKS = 40_000;
@@ -110,7 +111,7 @@ export function ObjectsView(props: { contents: Contents; view: FileViewState }) 
     <>
       <FindField query={query} result={query().trim() ? result() : null} onStep={(back) => editor?.run(back ? "findPrevious" : "findNext")} />
       <If when={doubts()}>
-        <BaseButton accessibilityLabel={doubts()} tooltip={doubts()} onPress={nextDoubt} class={iconButton("sm")}>
+        <BaseButton accessibilityLabel={doubts()} tooltip={hint(doubts())} onPress={nextDoubt} class={iconButton("sm")}>
           <Icon icon={TriangleAlert} size={14} tint={token("warning") as string} />
         </BaseButton>
       </If>

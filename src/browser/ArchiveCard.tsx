@@ -28,6 +28,7 @@ import {
   rememberChoice,
 } from "../lists";
 import { archiveTitle, formatSize } from "./format";
+import { hint } from "../ui/hint";
 
 const sourceLabel = (choice: ListChoice) =>
   choice.source === "ours" ? t("lists.source.ours") : choice.source === "contentEditor" ? t("lists.source.contentEditor") : t("lists.source.local");
@@ -87,6 +88,7 @@ export function ArchiveCard() {
       trigger={
         <BaseButton
           accessibilityLabel={t("lists.menu")}
+          tooltip={hint(t("lists.menu"))}
           class="gap-0.5 rounded-lg px-2.5 py-2 hover:bg-hover active:bg-pressed"
         >
           <View class="flex-row items-center gap-1">

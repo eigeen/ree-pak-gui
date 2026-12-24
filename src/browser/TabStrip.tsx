@@ -9,6 +9,7 @@ import { Icon, X } from "@/lib/ui/icons";
 import { goToTab, reveal } from "../store";
 import { activeTab, allTabs, closeOtherTabs, closeTab, keepTab } from "../tabs";
 import { ShortcutItem, shortcutLabel } from "./ExportItems";
+import { hint } from "../ui/hint";
 
 export function TabStrip() {
   return (
@@ -32,14 +33,17 @@ function FileTab(props: { path: string }) {
       role="tab"
       accessibilityLabel={name()}
       accessibilityState={{ selected: active() }}
-      tooltip={props.path}
-      class={`group h-8 max-w-60 shrink-0 flex-row items-center gap-1 rounded-lg ps-2.5 pe-1 ${active() ? "bg-field" : "hover:bg-hover"}`}
+      class={`group h-8 max-w-60 shrink-0 flex-row items-center gap-1 rounded-lg pe-1 ${active() ? "bg-field" : "hover:bg-hover"}`}
       onPress={({ clickCount }) => (clickCount === 2 ? keepTab(props.path) : goToTab(props.path))}
       onMouseUp={({ button }) => { if (button === "middle") closeTab(props.path); }}
     >
-      <Text class={`min-w-0 shrink text-[13px] line-clamp-1 ${active() ? "text-foreground" : "text-muted-foreground"} ${kept() ? "" : "italic"}`}>{name()}</Text>
+      {/* On the name alone: around the close button it would show beside that button's own. */}
+      <View tooltip={hint(props.path)} class="h-full min-w-0 shrink justify-center ps-2.5">
+        <Text class={`text-[13px] line-clamp-1 ${active() ? "text-foreground" : "text-muted-foreground"} ${kept() ? "" : "italic"}`}>{name()}</Text>
+      </View>
       <BaseButton
         accessibilityLabel={t("tabs.close")}
+        tooltip={hint(t("tabs.close"))}
         class={`h-5 w-5 items-center justify-center rounded hover:bg-hover active:bg-pressed ${active() ? "" : "opacity-0 group-hover:opacity-100"}`}
         onPress={() => closeTab(props.path)}
       >

@@ -4,6 +4,7 @@ import { Button } from "nsh/base";
 
 import { Icon, type IconSource } from "@/lib/ui/icons";
 import { colors } from "@/lib/ui/theme";
+import { hint } from "./hint";
 
 const SIZES = {
   md: { box: "h-8 w-8 rounded-lg", icon: 16 },
@@ -24,7 +25,7 @@ export function ToolbarButton(props: {
   return (
     <Button
       accessibilityLabel={props.label}
-      tooltip={props.label}
+      tooltip={hint(props.label)}
       disabled={props.disabled}
       onPress={props.onPress}
       class={iconButton(props.size)}

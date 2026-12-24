@@ -1,10 +1,11 @@
 // A segmented control: the choices on a quiet track, the chosen one on a raised thumb that glides. A choice is a word,
 // or an icon named by its label.
-import { Text, View } from "nsh";
+import { Text } from "nsh";
 import { Tab, Tabs } from "nsh/base";
 
 import { Icon, type IconSource } from "@/lib/ui/icons";
 import { colors } from "@/lib/ui/theme";
+import { hint } from "./hint";
 
 export function Segmented<T extends string>(props: {
   label: string;
@@ -25,6 +26,7 @@ export function Segmented<T extends string>(props: {
           <Tab
             selected={option().value === props.value}
             accessibilityLabel={option().label}
+            tooltip={hint(option().icon ? option().label : undefined)}
             onPress={() => props.onChange(option().value)}
             class="group flex-auto items-center justify-center px-2"
           >
@@ -32,11 +34,7 @@ export function Segmented<T extends string>(props: {
               when={option().icon}
               else={<Text class="text-[13px] text-muted-foreground group-selected:text-foreground">{option().label}</Text>}
             >
-              {(icon) => (
-                <View tooltip={option().label}>
-                  <Icon icon={icon()} size={15} tint={option().value === props.value ? colors.foreground : colors.mutedForeground} />
-                </View>
-              )}
+              {(icon) => <Icon icon={icon()} size={15} tint={option().value === props.value ? colors.foreground : colors.mutedForeground} />}
             </If>
           </Tab>
         )}

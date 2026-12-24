@@ -1,19 +1,21 @@
 // How a background export goes, in a capsule that rises from the bottom of the window: its progress with a way to
 // stop it, then how it ended with a way to open the folder. A clean finish goes by itself after a few seconds (not
 // while the pointer rests on it); one with failures, or stopped, stays until dismissed.
-import { createAnimatedValue, effect, reduceMotion, Scroll, signal, Text, token, untracked, View } from "nsh";
-import { Button as BaseButton, Dialog } from "nsh/base";
+import { createAnimatedValue, effect, reduceMotion, Scroll, signal, Text, untracked, View } from "nsh";
+import { Dialog } from "nsh/base";
 import { t } from "nsh/i18n";
 import { Desktop, type ExportStatus, type ExportSummary } from "ree-native";
 
 import { Button, IconButton } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
-import { Icon, X } from "@/lib/ui/icons";
+import { X } from "@/lib/ui/icons";
 import { popupSurface } from "@/lib/ui/popup";
 import { animate, EASINGS, motion } from "@/lib/ui/theme";
 import { cancelExport, currentExport, dismissExport, type ExportState } from "../store";
 import { formatCount, formatSize } from "./format";
 import { DIALOG, dialogShadow, VEIL } from "../ui/chrome";
+import { ToolbarButton } from "../ui/toolbar";
+import { hint } from "../ui/hint";
 
 /** How long a clean finish stays. */
 const LINGER_MS = 5000;
@@ -162,7 +164,7 @@ function Done(props: { summary: ExportSummary; onDetails: () => void }) {
 }
 
 function Dismiss() {
-  return <IconButton icon={X} size="sm" accessibilityLabel={t("export.dismiss")} tooltip={t("export.dismiss")} onPress={dismissExport} />;
+  return <IconButton icon={X} size="sm" accessibilityLabel={t("export.dismiss")} tooltip={hint(t("export.dismiss"))} onPress={dismissExport} />;
 }
 
 /** The sampled failures of an export, each path with its error. */
@@ -184,13 +186,7 @@ function FailuresDialog(props: { summary: ExportSummary | null; onClose: () => v
     >
       <View class="h-12 flex-row items-center ps-5 pe-3">
         <Text class="flex-1 text-[15px] font-semibold text-foreground">{t("export.failuresTitle")}</Text>
-        <BaseButton
-          accessibilityLabel={t("export.dismiss")}
-          onPress={props.onClose}
-          class="h-6 w-6 items-center justify-center rounded hover:bg-hover active:bg-pressed"
-        >
-          <Icon icon={X} size={14} tint={token("muted-foreground") as string} />
-        </BaseButton>
+        <ToolbarButton size="sm" icon={X} label={t("export.dismiss")} onPress={props.onClose} />
       </View>
       <Scroll class="shrink" contentClass="px-5 pb-5">
         <Each of={summary()?.failures ?? []}>

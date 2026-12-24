@@ -571,23 +571,20 @@ function RowView(props: {
             const column = () => byKey(props.columns, key());
             return column().key === "name" ? (
               <View
-                style={[cellBox(column()), { paddingStart: NAME_START + (props.outline ? props.row.depth * INDENT : 0) }]}
+                style={[cellBox(column()), { paddingStart: props.outline ? OUTLINE_START + props.row.depth * INDENT : NAME_START }]}
                 class="flex-row items-center gap-1.5 overflow-hidden pe-2"
               >
                 <If when={props.outline}>
-                  <If when={props.row.isDir} else={<View class="w-3.5" />}>
+                  <If when={props.row.isDir} else={<View class="me-[-4px] w-[26px]" />}>
                     <BaseButton
                       accessibilityLabel={props.row.expanded ? t("browser.collapse") : t("browser.expand")}
                       onPress={props.onToggle}
-                      class="h-full w-3.5 items-center justify-center"
+                      class="group me-[-4px] h-full w-[26px] items-center justify-center"
                     >
-                      <View class={`${props.row.expanded ? "rotate-90" : ""} ${turns()}`}>
-                        <Icon
-                          icon={ChevronRight}
-                          size={10}
-                          weight={2.5}
-                          tint={token("subtle") as string}
-                        />
+                      <View class="h-5 w-5 items-center justify-center rounded group-hover:bg-pressed group-active:bg-input">
+                        <View class={`${props.row.expanded ? "rotate-90" : ""} ${turns()}`}>
+                          <Icon icon={ChevronRight} size={12} weight={2} tint={token("muted-foreground") as string} />
+                        </View>
                       </View>
                     </BaseButton>
                   </If>
@@ -728,10 +725,11 @@ const TYPED: Record<string, string> = (() => {
   return keys;
 })();
 const RADIUS = 8;
-/** Where a name cell's content starts, and where its text does (the name title lines up with it): past the
- * disclosure (14) in an outline, and the icon (16), 6 apart. */
+/** Where a name cell's content starts, and where its text does (the name title lines up with it): past the icon (16)
+ * and, in an outline, the disclosure (26, 2 from the icon); the text is 6 from the icon. */
 const NAME_START = 6;
-const NAME_TEXT_OUTLINE = NAME_START + 14 + 6 + 16 + 6;
+const OUTLINE_START = 2;
+const NAME_TEXT_OUTLINE = OUTLINE_START + 26 + 2 + 16 + 6;
 const NAME_TEXT_FLAT = NAME_START + 16 + 6;
 /** How far each level of an outline is indented, in points. */
 const INDENT = 16;

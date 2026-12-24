@@ -23,6 +23,7 @@ import {
   showPak,
 } from "../store";
 import { formatCount, formatSize } from "./format";
+import { hint } from "../ui/hint";
 
 /** A row, and from one row to the next. */
 const ROW = 32;
@@ -115,18 +116,18 @@ export function Places() {
         />
         <View style={{ height: PITCH - ROW }} />
         <If when={categories().length > 0}>
-          <View class="flex-row items-end justify-between px-2.5 pb-1.5" style={{ height: TITLE }}>
+          <View class="flex-row items-end gap-1 px-2.5 pb-0.5" style={{ height: TITLE }}>
             <Button
               accessibilityLabel={t("categories.title")}
               accessibilityState={{ expanded: open() }}
-              class="flex-1 flex-row items-center gap-1"
+              class="group ms-[-6px] h-6 flex-1 flex-row items-center gap-1 rounded px-1.5 hover:bg-hover active:bg-pressed"
               onPress={() => updateSettings({ categoriesOpen: !open() })}
             >
-              <Text class="text-xs text-subtle hover:text-foreground">{t("categories.title")}</Text>
+              <Text class="text-xs text-subtle group-hover:text-foreground">{t("categories.title")}</Text>
               <Icon icon={open() ? ChevronDown : ChevronRight} size={12} tint={token("subtle") as string} />
             </Button>
             <If when={categoriesFromSource()}>
-              <Button accessibilityLabel={CATEGORY_SOURCE.name} tooltip={CATEGORY_SOURCE.url} onPress={() => void openUrl(CATEGORY_SOURCE.url)}>
+              <Button accessibilityLabel={CATEGORY_SOURCE.name} tooltip={hint(CATEGORY_SOURCE.url)} class="h-6 justify-center" onPress={() => void openUrl(CATEGORY_SOURCE.url)}>
                 <Text class="text-xs text-subtle hover:text-foreground">{CATEGORY_SOURCE.name}</Text>
               </Button>
             </If>
@@ -256,7 +257,7 @@ function PlaceRow(props: {
   return (
     <Button
       accessibilityLabel={props.label}
-      tooltip={props.hint}
+      tooltip={hint(props.hint)}
       onPress={props.onPress}
       style={{ height: ROW }}
       class={`flex-row items-center gap-2.5 rounded-lg px-2.5 ${props.held ? "bg-popover shadow-md" : props.selected ? "" : "hover:bg-hover active:bg-pressed"}`}

@@ -10,6 +10,7 @@ import { keepActive } from "../tabs";
 import { formatCount } from "./format";
 import type { FileViewState } from "./viewerParts";
 import { cachedThumbnail, requestThumbnail } from "./thumbnails";
+import { hint } from "../ui/hint";
 
 export const ROW_HEIGHT = 28;
 /** The editor counts no more matches than these. */
@@ -73,7 +74,7 @@ export function FindField(props: { query: Signal<string>; result: EditorSearchRe
     return result.count && result.current != null ? `${formatCount(result.current + 1)} / ${total}` : total;
   };
   const step = (icon: typeof ChevronUp, label: string, back: boolean) => (
-    <BaseButton accessibilityLabel={label} tooltip={label} disabled={!props.result?.count} onPress={() => props.onStep(back)}
+    <BaseButton accessibilityLabel={label} tooltip={hint(label)} disabled={!props.result?.count} onPress={() => props.onStep(back)}
       class="h-7 w-7 items-center justify-center rounded-lg hover:bg-hover active:bg-pressed disabled:opacity-40">
       <Icon icon={icon} size={14} tint={token("muted-foreground") as string} />
     </BaseButton>
@@ -122,7 +123,7 @@ export function FileRow(props: { archive: Archive; label?: string; file: FileRef
       role="button"
       accessibilityState={{ disabled: missing() }}
       accessibilityLabel={props.file.path}
-      tooltip={missing() ? `${props.file.path}\n${t("contents.missing")}` : props.file.path}
+      tooltip={hint(missing() ? `${props.file.path}\n${t("contents.missing")}` : props.file.path)}
       class={`mx-2 flex-row items-center gap-2 rounded-lg pe-2 ${missing() ? "opacity-50" : "hover:bg-hover active:bg-pressed"} ${props.label ? "ps-5" : "ps-2"}`}
       style={{ height: ROW_HEIGHT }}
       onPress={({ modifiers }) => {

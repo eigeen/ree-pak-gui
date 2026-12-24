@@ -20,6 +20,7 @@ import { ShortcutItem } from "./ExportItems";
 import { ObjectsView } from "./ObjectsView";
 import { TypesOffer } from "./TypesOffer";
 import { useTools, type FileViewState } from "./viewerParts";
+import { hint } from "../ui/hint";
 
 /** How long a message gone to stands out. */
 const SHOWN = 1500;
@@ -116,7 +117,7 @@ function Messages(props: Props) {
       <Bar query={query} count={countOf(matching().length, props.contents.count)}>
         <Menu>
           <MenuTrigger>
-            <Button variant="ghost" size="sm" icon={ChevronDown} accessibilityLabel={t("contents.language")}>{languageName(languages()[language()])}</Button>
+            <Button variant="ghost" size="sm" icon={ChevronDown} accessibilityLabel={t("contents.language")} tooltip={hint(t("contents.language"))}>{languageName(languages()[language()])}</Button>
           </MenuTrigger>
           <MenuContent align="end" minWidth={180}>
             <Each of={languages()}>

@@ -14,6 +14,8 @@ import { formatCount, formatSize } from "../browser/format";
 import { isExporting, writeOutput } from "../store";
 import { Segmented } from "../ui/segmented";
 import { DIALOG, dialogShadow, VEIL } from "../ui/chrome";
+import { ToolbarButton } from "../ui/toolbar";
+import { hint } from "../ui/hint";
 
 const open = signal(false);
 /** The inputs, kept between openings so a pack can be written again after a change in them. */
@@ -71,13 +73,7 @@ function Pack() {
         <Button size="sm" variant="outline" icon={File} onPress={() => void Desktop.pickPaks().then((paths) => paths && add(paths))}>
           {t("pack.addPaks")}
         </Button>
-        <BaseButton
-          accessibilityLabel={t("pack.close")}
-          onPress={() => open.set(false)}
-          class="ms-1 h-6 w-6 items-center justify-center rounded hover:bg-hover active:bg-pressed"
-        >
-          <Icon icon={X} size={14} tint={token("muted-foreground") as string} />
-        </BaseButton>
+        <ToolbarButton size="sm" icon={X} label={t("pack.close")} onPress={() => open.set(false)} />
       </View>
       <Sources plan={ready()} />
       <View class="h-10 flex-row items-center gap-4 border-t border-border px-5">
@@ -138,7 +134,7 @@ function Sources(props: { plan: RepackPlan | null }) {
             </If>
             <BaseButton
               accessibilityLabel={t("pack.remove")}
-              tooltip={t("pack.remove")}
+              tooltip={hint(t("pack.remove"))}
               onPress={() => sources.update((now) => now.filter((other) => other !== path()))}
               class="h-6 w-6 items-center justify-center rounded hover:bg-hover active:bg-pressed"
             >

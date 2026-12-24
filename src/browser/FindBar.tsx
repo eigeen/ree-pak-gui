@@ -1,7 +1,7 @@
 // Find as you type in the file list, as Directory Opus does: typing in the list opens a field at its foot, the rows
 // whose names hold the text are marked, the scrollbar shows where they are, and the selection steps through them.
 import { effect, keymap, signal, Text, token, untracked, View, type InputRef, type JSX } from "nsh";
-import { Button as BaseButton, Input } from "nsh/base";
+import { Input } from "nsh/base";
 import { t } from "nsh/i18n";
 import type { Listing } from "ree-native";
 
@@ -9,6 +9,7 @@ import { Icon, Search, X } from "@/lib/ui/icons";
 import { fieldText, fieldTextClass } from "@/lib/ui/field-look";
 import { popupSurface } from "@/lib/ui/popup";
 import { formatCount } from "./format";
+import { ToolbarButton } from "../ui/toolbar";
 
 /** The rows found, at most this many: past it the count goes on, the marks and steps stop. */
 const LIMIT = 5000;
@@ -105,13 +106,7 @@ export function FindBar(props: {
         onBlur={props.onClose}
       />
       <Text class={`text-xs ${props.found.total === 0 && props.found.text ? "text-destructive" : "text-muted-foreground"}`}>{count()}</Text>
-      <BaseButton
-        accessibilityLabel={t("find.close")}
-        onPress={props.onClose}
-        class="h-6 w-6 items-center justify-center rounded hover:bg-hover active:bg-pressed"
-      >
-        <Icon icon={X} size={12} tint={token("muted-foreground") as string} />
-      </BaseButton>
+      <ToolbarButton size="sm" icon={X} label={t("find.close")} onPress={props.onClose} />
     </View>
   );
 }

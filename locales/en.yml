@@ -37,7 +37,8 @@ browser:
     other: "%{count} items"
   selected: "%{count} selected"
   holds: "%{count} files, %{size}"
-  sidebar: Sidebar
+  hideSidebar: Hide the Sidebar (Ctrl+B)
+  showSidebar: Show the Sidebar (Ctrl+B)
   paks: "%{count} paks"
   column:
     name: Name

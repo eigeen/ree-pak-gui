@@ -15,6 +15,7 @@ import { isFull, setFull } from "../tabs";
 import { formatCount } from "./format";
 import { focusViewer } from "./viewerParts";
 import { createMotionSession, MotionBar, MotionButton, type MotionSession } from "./ModelMotion";
+import { hint } from "../ui/hint";
 
 const ModelScene = gpuView<
   {
@@ -124,7 +125,7 @@ function ModelBar(props: { session: ModelSession }) {
       <Button variant="ghost" size="sm" onPress={() => s().camera.set(START)}>{t("model.reset")}</Button>
       <Menu>
         <MenuTrigger>
-          <Button variant="ghost" size="sm" icon={Sliders} accessibilityLabel={t("model.options")} tooltip={t("model.options")} />
+          <Button variant="ghost" size="sm" icon={Sliders} accessibilityLabel={t("model.options")} tooltip={hint(t("model.options"))} />
         </MenuTrigger>
         <MenuContent align="end" minWidth={176}>
           <MenuLabel>{t("model.textures")}</MenuLabel>
@@ -243,7 +244,7 @@ function MeshMenu(props: { meshes: MeshInfo[]; hidden: Set<number>; onChange: (n
   return (
     <Menu>
       <MenuTrigger>
-        <Button variant="ghost" size="sm" icon={ChevronDown} disabled={!props.meshes.length} accessibilityLabel={t("model.visibility")}>
+        <Button variant="ghost" size="sm" icon={ChevronDown} disabled={!props.meshes.length} accessibilityLabel={t("model.visibility")} tooltip={hint(t("model.visibility"))}>
           {visibleCount() === 1 ? t("model.oneMesh") : t("preview.meshes", { count: formatCount(visibleCount()) })}
         </Button>
       </MenuTrigger>

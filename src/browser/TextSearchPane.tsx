@@ -23,6 +23,7 @@ import { formatCount } from "./format";
 import { languageName, wantedLanguages } from "./languages";
 import { TypesOffer } from "./TypesOffer";
 import { focusViewer } from "./viewerParts";
+import { hint } from "../ui/hint";
 
 /** From the last key to the search. */
 const PAUSE = 250;
@@ -191,7 +192,7 @@ function FoundRow(props: { line: FoundLine; words: string; at: boolean; focused:
         <View
           role="button"
           accessibilityLabel={main()}
-          tooltip={details()}
+          tooltip={hint(details())}
           class={`mx-2 flex-row items-center gap-2 rounded-lg pe-2 ${isFile() ? "ps-2" : "ps-7"} ${look()}`}
           style={{ height: ROW_HEIGHT }}
           onPress={({ modifiers, clickCount }) => props.onPress(modifiers.control || modifiers.platform ? "behind" : clickCount === 2 ? "go" : "look")}

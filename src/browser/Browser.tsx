@@ -66,6 +66,7 @@ import { Viewer } from "./Viewer";
 import { openQuick, QuickOpen } from "./QuickOpen";
 import { activeTab, closeTab, isFull } from "../tabs";
 import { archiveTitle, formatCount, formatSize, itemCount } from "./format";
+import { hint } from "../ui/hint";
 
 /** Where the listing is, always in view: every folder from the archive down, each a press away (the middle ones
  * fold into a menu when the trail is long); a pak's files or a search name themselves. */
@@ -117,7 +118,7 @@ function Trail() {
       <If when={folded().length > 0}>
         <Menu>
           <MenuTrigger>
-            <BaseButton accessibilityLabel={t("browser.ancestors")} class="h-7 justify-center rounded-lg px-1.5 hover:bg-hover active:bg-pressed">
+            <BaseButton accessibilityLabel={t("browser.ancestors")} tooltip={hint(t("browser.ancestors"))} class="h-7 justify-center rounded-lg px-1.5 hover:bg-hover active:bg-pressed">
               <Icon icon={Ellipsis} size={14} tint={colors.mutedForeground} />
             </BaseButton>
           </MenuTrigger>
@@ -150,7 +151,7 @@ const bookmarkable = () => {
 function BookmarkButton(props: { node: number }) {
   const label = () => (isBookmarked(props.node) ? t("bookmarks.remove") : t("bookmarks.add"));
   return (
-    <BaseButton accessibilityLabel={label()} tooltip={label()} onPress={() => toggleBookmark(props.node)} class={iconButton("sm")}>
+    <BaseButton accessibilityLabel={label()} tooltip={hint(label())} onPress={() => toggleBookmark(props.node)} class={iconButton("sm")}>
       <Icon icon={Bookmark} size={14} tint={(isBookmarked(props.node) ? token("accent-text") : colors.mutedForeground) as string} />
     </BaseButton>
   );
@@ -211,7 +212,7 @@ function OptionToggle(props: { icon: IconSource; label: string; pressed: boolean
   return (
     <Toggle
       accessibilityLabel={props.label}
-      tooltip={props.label}
+      tooltip={hint(props.label)}
       pressed={props.pressed}
       onChange={({ pressed }) => props.onChange(pressed)}
       class="h-6 w-6 items-center justify-center rounded hover:bg-hover active:bg-pressed aria-pressed:bg-selected"
@@ -249,7 +250,7 @@ function Bar() {
         <Text class="flex-1 text-[14px] font-semibold text-foreground line-clamp-1">{appInfo().name}</Text>
       </View>
       <Controls>
-        <ToolbarButton icon={PanelLeft} label={t("browser.sidebar")} onPress={toggleSidebar} />
+        <ToolbarButton icon={PanelLeft} label={settings().sidebarOpen ? t("browser.hideSidebar") : t("browser.showSidebar")} onPress={toggleSidebar} />
         <ToolbarButton icon={ChevronLeft} label={t("browser.back")} disabled={!canGoBack()} onPress={goBack} />
         <ToolbarButton icon={ChevronRight} label={t("browser.forward")} disabled={!canGoForward()} onPress={goForward} />
         <ToolbarButton icon={ChevronUp} label={t("browser.up")} disabled={!canGoUp()} onPress={goUp} />
@@ -266,7 +267,7 @@ function Bar() {
         <ToolbarButton icon={Sliders} label={t("settings.title")} onPress={openSettings} />
         <Menu>
           <MenuTrigger>
-            <BaseButton accessibilityLabel={t("browser.more")} tooltip={t("browser.more")} class={iconButton()}>
+            <BaseButton accessibilityLabel={t("browser.more")} tooltip={hint(t("browser.more"))} class={iconButton()}>
               <Icon icon={Ellipsis} size={16} tint={colors.mutedForeground} />
             </BaseButton>
           </MenuTrigger>
@@ -315,6 +316,7 @@ function Toolbar(props: { width: number }) {
           icon={Download}
           class="rounded-e-none"
           accessibilityLabel={t("browser.export")}
+          tooltip={hint(props.width >= ROOM.export ? undefined : t("browser.export"))}
           disabled={selectionSize() === 0 || isExporting()}
           onPress={() => void exportSelection()}
         >
@@ -326,7 +328,7 @@ function Toolbar(props: { width: number }) {
               icon={ChevronDown}
               class="w-7 rounded-s-none px-0"
               accessibilityLabel={t("export.ways")}
-              tooltip={t("export.ways")}
+              tooltip={hint(t("export.ways"))}
               disabled={selectionSize() === 0 || isExporting()}
             />
           </MenuTrigger>

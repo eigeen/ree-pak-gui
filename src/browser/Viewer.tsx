@@ -26,6 +26,7 @@ import { TabStrip } from "./TabStrip";
 import { TextureStage } from "./TextureStage";
 import { UsesPanel } from "./UsesPanel";
 import { focusViewer, viewerHasKeys, viewerHost, viewerTools } from "./viewerParts";
+import { hint } from "../ui/hint";
 
 /** Decompressed bytes read for a preview: enough to recognize and read the start of a file, quick for any size. */
 const PREVIEW_BYTES = 64 * 1024;
@@ -177,7 +178,7 @@ function FileView(props: { archive: Archive; tab: Tab }) {
         <BaseButton
           selected={settings().infoOpen}
           accessibilityLabel={t("viewer.info")}
-          tooltip={t("viewer.info")}
+          tooltip={hint(t("viewer.info"))}
           onPress={() => updateSettings({ infoOpen: !settings().infoOpen })}
           class={`${iconButton("sm")} selected:bg-field`}
         >
