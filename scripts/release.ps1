@@ -27,7 +27,7 @@ Invoke-Checked { nsh package --target windows -o $staging }
 # nsh update-manifest reads the platform from `<name>-<version>-<os>-<arch>.<ext>`.
 $app = Join-Path $out "ree-pak-tool-$version-windows-x86_64.zip"
 Move-Item (Join-Path $staging 'REE Pak Tool.zip') $app
-$setup = Join-Path $out "ree-pak-tool-$version-setup.exe"
+$setup = Join-Path $out "ree-pak-tool-$version-windows-x86_64-setup.exe"
 $builtSetup = Join-Path $staging 'REE Pak Tool-setup.exe'
 if (Test-Path $builtSetup) { Move-Item $builtSetup $setup }
 elseif ($env:GITHUB_ACTIONS) { throw 'no installer: Inno Setup 6 is not installed' }
@@ -51,9 +51,15 @@ Invoke-Checked {
         --base-url "https://github.com/eigeen/ree-pak-gui/releases/download/$tag"
 }
 
+# Published under a name that says what it is; the manifest follows.
+$portable = Join-Path $out "ree-pak-tool-$version-windows-x86_64-portable.zip"
+Move-Item $app $portable
+$manifest = Join-Path $out 'latest.json'
+[IO.File]::WriteAllText($manifest, [IO.File]::ReadAllText($manifest).Replace((Split-Path -Leaf $app), (Split-Path -Leaf $portable)))
+
 Remove-Item -Recurse -Force $staging
 
-$files = @($setup, $app, (Join-Path $out 'latest.json'), (Join-Path $out 'notes.zh.md')) | Where-Object { $_ }
+$files = @($setup, $portable, $manifest, (Join-Path $out 'notes.zh.md')) | Where-Object { $_ }
 Write-Host "eigeen/ree-pak-gui $tag`n  $($files -join "`n  ")"
 if ($env:GITHUB_OUTPUT) {
     @("version=$version", 'files<<FILES') + $files + 'FILES' | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append

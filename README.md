@@ -8,8 +8,8 @@ Browse, preview, export and repack the pak files of RE Engine games, on Windows.
 
 Get the latest version from [Releases](https://github.com/eigeen/ree-pak-gui/releases):
 
-- `ree-pak-tool-<version>-setup.exe` installs it for the current user.
-- `ree-pak-tool-<version>-windows-x86_64.zip` runs from any folder.
+- `ree-pak-tool-<version>-windows-x86_64-setup.exe` installs it for the current user.
+- `ree-pak-tool-<version>-windows-x86_64-portable.zip` runs from any folder.
 
 Both update themselves.
 

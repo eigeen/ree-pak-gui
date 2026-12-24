@@ -1,5 +1,5 @@
 # Builds 0.6.1, the last release of eigeen/ree-pak-gui-update: the bridge from the single-file app to the packaged one.
-# -App is the released zip it carries (ree-pak-tool-<version>-windows-x86_64.zip). See docs/release.md.
+# -App is the released zip it carries (ree-pak-tool-<version>-windows-x86_64-portable.zip). See docs/release.md.
 param([Parameter(Mandatory)][string]$App, [string]$Out = 'dist-bridge')
 
 $ErrorActionPreference = 'Stop'

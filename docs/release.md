@@ -8,8 +8,8 @@
 
 | File | For |
 | --- | --- |
-| `ree-pak-tool-<v>-setup.exe` | Installing by hand |
-| `ree-pak-tool-<v>-windows-x86_64.zip` | Running from any folder, and the app's own updates |
+| `ree-pak-tool-<v>-windows-x86_64-setup.exe` | Installing by hand |
+| `ree-pak-tool-<v>-windows-x86_64-portable.zip` | Running from any folder, and the app's own updates |
 | `latest.json`, `notes.zh.md` | The app's update check, and its notes in Chinese |
 
 `scripts/release.ps1` runs the same way on a Windows machine with nsh, Rust and Inno Setup 6.
