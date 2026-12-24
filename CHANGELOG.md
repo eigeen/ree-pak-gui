@@ -2,16 +2,37 @@
 
 ## v0.7.0
 
-Rewritten from the ground up as a native app.
+Rewritten from the ground up as a native Windows app, with a new interface.
+
+### Browsing
 
 - Open a game folder or pak files; the game is recognized and its file name list is applied, from our index or Content Editor's.
-- Browse in a Finder-style list with folders that open in place, or as thumbnails, which folders full of textures pick by themselves.
-- Search and filter the whole archive, and see properties and a preview of what is selected.
-- View textures in a viewer that steps through them, zooms and pans, and shows RGBA, RGB or alpha.
-- Export the selection with full or relative paths, or textures as PNG, with one question about files that exist.
-- The app now installs (or runs portable from its folder) and updates itself.
+- A list whose folders open in place, or thumbnails, with files open in tabs beside it.
+- A game's main folders as categories, bookmarks, and folder sizes and item counts.
+- Filter a folder, search the whole archive by name or path, or search the contents of all files.
 
-Not yet in this version: repacking, audio and model preview.
+### Previews
+
+- Textures, with single channels, and models with their materials, animations and wireframe. Models of Monster Hunter Wilds are supported.
+- Sound banks, with playback of each sound.
+- Scenes, prefabs and user data as text with the names of types, fields and enum values. Links lead to the file, object or text they name, and back to where they are used.
+- Lists of objects as tables, which can be joined with others.
+- Text messages, materials and animation lists.
+
+### Export and Repacking
+
+- Export with full or relative paths, and choose per file what to do about existing ones.
+- Textures as DDS or PNG, models and animations as glTF or FBX, and scenes, prefabs and user data as JSON.
+- Matching streaming files can be exported along with the files selected.
+- Pack folders and paks into a new pak.
+
+### App
+
+- Installs for the current user, or runs portable from its folder, and updates itself.
+- Versions 0.4 and 0.6 update to this one through 0.6.1. From 0.5, download it by hand.
+- Choose the fonts and text sizes of the interface, tables and code, and zoom the whole app.
+- Settings of earlier versions are not carried over.
+- Linux and macOS are not supported by this version; 0.6 remains available there.
 
 ## v0.5.0
 
