@@ -18,6 +18,7 @@ use crate::archive::Archive;
 use crate::contents::{Contents, is_objects_name};
 use crate::model::ModelFormat;
 use crate::objects::{doubts, write_json};
+use crate::query::Shown;
 use crate::texture::is_texture_name;
 use crate::tree::{NodeId, NodeKind};
 
@@ -82,6 +83,8 @@ pub enum ExportFormat {
 pub struct ExportOptions {
     pub layout: ExportLayout,
     pub format: ExportFormat,
+    /// What goes out of the picked folders.
+    pub shown: Shown,
     /// The types of the game's objects, for JSON.
     pub types: Option<Arc<Types>>,
     /// Also write the files' other parts (`Archive::missing_parts`).
@@ -202,7 +205,7 @@ impl Failures {
 }
 
 impl Archive {
-    /// Exports selected siblings. A folder includes its descendants; a complete file replaces an existing one the
+    /// Exports selected siblings. A folder includes what `ExportOptions::shown` leaves in it; a complete file replaces an existing one the
     /// user chose to replace (`ExportOptions::replace`), and only then.
     pub fn export(
         &self,
@@ -355,7 +358,7 @@ impl Archive {
         let mut ancestors = FxHashMap::default();
         let mut skipped = 0;
         let picked = self.outermost(nodes);
-        let others = if options.other_parts { self.other_parts(&picked) } else { Vec::new() };
+        let others = if options.other_parts { self.other_parts(&picked, &options.shown) } else { Vec::new() };
         // At the destination's top both parts of a file would have one name: the streamed ones go in a folder.
         let streamed = |id| self.streaming_folder(id);
         let mixed = options.layout == ExportLayout::Selection
@@ -380,6 +383,9 @@ impl Archive {
                         stack.pop();
                         continue;
                     };
+                    if !options.shown.keeps(self, child) {
+                        continue;
+                    }
                     (*directory, child)
                 }
                 None => {
@@ -410,7 +416,10 @@ impl Archive {
                 NodeKind::File { .. } => self.plan_file(id, directory, options, &mut plan, &mut skipped),
                 NodeKind::Dir { children, .. } => {
                     plan.directories.push(Directory { node: id, parent: directory, files: 0 });
-                    stack.push((plan.directories.len() as u32, children.iter()));
+                    let planned = plan.directories.len() as u32;
+                    // Other parts of its files may go in it too.
+                    ancestors.insert(id, planned);
+                    stack.push((planned, children.iter()));
                 }
             }
         }
@@ -718,6 +727,8 @@ mod tests {
     use ree_pak_core::filename::FileNameTable;
     use ree_pak_core::write::{FileOptions, PakWriter};
 
+    use crate::{Query, QueryFilter, QuerySource, SortKey, TextMatch};
+
     use super::*;
 
     fn open_pak(dir: &Path, files: &[(&str, &[u8])]) -> Archive {
@@ -979,7 +990,7 @@ mod tests {
         };
 
         let folder = node("natives/STM/ch");
-        assert_eq!(archive.missing_parts([folder]).len(), 2);
+        assert_eq!(archive.missing_parts([folder], &Shown::default()).len(), 2);
         assert_eq!(
             written(&[folder], ExportLayout::Selection, "folder"),
             ["ch/a.tex.1", "ch/c.msg.2", "ch/deep/b.tex.1", "streaming/ch/a.tex.1", "streaming/ch/deep/b.tex.1"]
@@ -992,9 +1003,65 @@ mod tests {
         );
         // Nothing is left behind when both are picked, or a folder holding both.
         let both = [node("natives/STM/ch/a.tex.1"), streamed];
-        assert!(archive.missing_parts(both).is_empty());
+        assert!(archive.missing_parts(both, &Shown::default()).is_empty());
         assert_eq!(written(&both, ExportLayout::Selection, "both"), ["a.tex.1", "streaming/a.tex.1"]);
-        assert!(archive.missing_parts([node("natives")]).is_empty());
+        assert!(archive.missing_parts([node("natives")], &Shown::default()).is_empty());
+    }
+
+    #[test]
+    fn a_picked_folder_exports_only_what_the_filter_shows_in_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let archive = open_pak(
+            dir.path(),
+            &[
+                ("natives/STM/ch/a.tex.1", b"small"),
+                ("natives/STM/ch/a.mesh.1", b"mesh"),
+                ("natives/STM/ch/deep/a.tex.1", b"deep"),
+                ("natives/STM/ch/deep/b.tex.1", b"b"),
+                ("natives/STM/other/c.tex.1", b"c"),
+                ("natives/STM/streaming/ch/a.tex.1", b"large a"),
+                ("natives/STM/streaming/ch/deep/b.tex.1", b"large b"),
+            ],
+        );
+        let stm = archive.resolve("natives/STM").unwrap();
+        let shown = |pattern: Option<&str>, kinds: &[&str]| {
+            let filter = QueryFilter {
+                text: pattern.map(|text| TextMatch { text: text.into(), regex: true, case_sensitive: false }),
+                kinds: kinds.iter().map(|&kind| kind.into()).collect(),
+                paks: Vec::new(),
+            };
+            let query = Query::new(QuerySource::Folder(archive.root()), Some(filter));
+            query.shown(&archive.query(&query, SortKey::Name, false).unwrap().matched_folders)
+        };
+        let written = |shown: &Shown, layout, other_parts, name: &str| {
+            let out = dir.path().join(name);
+            let options = ExportOptions { layout, other_parts, shown: shown.clone(), ..ExportOptions::default() };
+            let report = archive.export([stm], &out, &options, &ExportProgress::default());
+            assert_eq!(report.failures, []);
+            let entries = walkdir::WalkDir::new(&out).into_iter().map(Result::unwrap).filter(|entry| entry.file_type().is_file());
+            let mut files: Vec<_> =
+                entries.map(|entry| entry.path().strip_prefix(&out).unwrap().to_str().unwrap().replace('\\', "/")).collect();
+            files.sort();
+            files
+        };
+
+        let by_name = shown(Some(r"^a\.tex"), &[]);
+        let files = ["STM/ch/a.tex.1", "STM/ch/deep/a.tex.1", "STM/streaming/ch/a.tex.1"];
+        assert_eq!(written(&by_name, ExportLayout::Selection, false, "name"), files);
+        assert_eq!(by_name.totals(&archive, stm), (3, 16));
+        assert!(archive.missing_parts([stm], &by_name).is_empty());
+        assert_eq!(written(&shown(None, &["mesh"]), ExportLayout::Selection, false, "kind"), ["STM/ch/a.mesh.1"]);
+        assert_eq!(written(&shown(Some("^deep$"), &[]), ExportLayout::Selection, false, "folder").len(), 3);
+
+        // The picked folder holds the other part of `a`, which the pattern leaves out.
+        let by_path = shown(Some(r"STM/ch/a\.tex"), &[]);
+        assert_eq!(written(&by_path, ExportLayout::Selection, false, "path"), ["STM/ch/a.tex.1"]);
+        assert_eq!(archive.missing_parts([stm], &by_path), [archive.resolve("natives/STM/streaming/ch/a.tex.1").unwrap()]);
+        assert_eq!(written(&by_path, ExportLayout::Selection, true, "parts"), ["STM/ch/a.tex.1", "STM/streaming/ch/a.tex.1"]);
+        assert_eq!(
+            written(&by_path, ExportLayout::FullPath, true, "full parts"),
+            ["natives/STM/ch/a.tex.1", "natives/STM/streaming/ch/a.tex.1"]
+        );
     }
 
     #[test]

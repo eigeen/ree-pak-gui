@@ -347,14 +347,17 @@ function Toolbar(props: { width: number }) {
   );
 }
 
-/** At the foot of the listing: how many items it holds, and how many of them are selected, or what the folder selected
- * holds; the log is at its end. */
+/** At the foot of the listing: how many items it holds, and how many of them are selected, or what the filter leaves in
+ * the folder selected; the log is at its end. */
 function StatusBar() {
   /** The place's own items, not those of the folders opened in it. */
   const count = () => currentListing()?.itemCount ?? 0;
-  const folder = () => {
+  const selected = () => {
     const row = selectedRow();
-    return row?.isDir ? row : null;
+    const totals = row?.isDir ? currentListing()?.folderTotals(row.node) : null;
+    return totals
+      ? t("browser.holds", { count: formatCount(totals.files), size: formatSize(totals.size) })
+      : t("browser.selected", { count: formatCount(selectionSize()) });
   };
   return (
     <View class="h-7 flex-row items-center gap-4 ps-4 pe-2">
@@ -363,7 +366,7 @@ function StatusBar() {
       </Text>
       <If when={selectionSize() > 0}>
         <Text class="shrink text-(length:--text-small) text-subtle line-clamp-1">
-          {folder() ? t("browser.holds", { count: formatCount(folder()!.fileCount), size: formatSize(folder()!.size) }) : t("browser.selected", { count: formatCount(selectionSize()) })}
+          {selected()}
         </Text>
       </If>
       <View class="flex-1" />

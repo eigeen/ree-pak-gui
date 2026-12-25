@@ -49,7 +49,7 @@ enum Visibility {
     Subtree,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct MatchedFolders {
     folder: Option<(NodeId, Arc<Vec<Visibility>>)>,
     pub(super) pak_files: Option<Arc<Vec<NodeId>>>,

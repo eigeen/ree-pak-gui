@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.7.1
+
+- Exporting a folder while a filter is active now exports only the files that match it, for text, regular expression, file type and pak filters. Previously the whole folder was exported.
+- The prompt for associated streaming files, and the file count and size of the selected folder in the status bar, now follow the filter.
+
 ## v0.7.0
 
 Rebuilt as a native Windows application on [Native Shell (NSH)](https://github.com/longbridge/nsh), with an all-new interface.

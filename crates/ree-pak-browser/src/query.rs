@@ -1,8 +1,10 @@
 mod paths;
 mod quick;
+mod shown;
 mod text;
 
 pub(crate) use text::TextCache;
+pub use shown::Shown;
 pub use text::MatchedFolders;
 #[cfg(test)]
 mod tests;
@@ -81,6 +83,10 @@ impl Query {
         self.expanded.binary_search(&folder).is_ok()
     }
 
+    /// What this query leaves in the folders it lists, by the `matched_folders` it found.
+    pub fn shown(&self, matched_folders: &MatchedFolders) -> Shown {
+        Shown { filter: self.filter.clone(), matches: matched_folders.clone() }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

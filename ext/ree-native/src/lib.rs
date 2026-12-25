@@ -623,18 +623,36 @@ impl Listing {
         })
     }
 
-    /// Freezes the selected rows for a later call to `scan` and `run`.
+    /// What the filter leaves in the folder `node`, at any depth: what exporting it writes.
+    pub fn folder_totals(&self, node: u32) -> FolderTotals {
+        let (files, size) = self.query.shown(&self.matched_folders).totals(&self.archive, node);
+        FolderTotals { files: files as f64, size: size as f64 }
+    }
+
+    /// Freezes the selected rows, folders with what the filter leaves in them, for a later call to `scan` and `run`.
     pub fn export_selection(&self, layout: ExportLayout, format: Option<ExportFormat>) -> Export {
         Export {
             archive: Arc::clone(&self.archive),
             nodes: Arc::clone(&self.nodes),
             selection: Some(self.selection.clone()),
-            options: browser::ExportOptions { layout: layout.into(), format: format.unwrap_or_default().into(), ..Default::default() },
+            options: browser::ExportOptions {
+                layout: layout.into(),
+                format: format.unwrap_or_default().into(),
+                shown: self.query.shown(&self.matched_folders),
+                ..Default::default()
+            },
             conflicts: Arc::default(),
             progress: Arc::default(),
             game: None,
         }
     }
+}
+
+/// The files in a folder and their size.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct FolderTotals {
+    pub files: f64,
+    pub size: f64,
 }
 
 /// Where the selected items go under the destination.
@@ -765,18 +783,18 @@ impl Export {
     /// The files' parts that would be left behind, kept at their other path, plain or `streaming`. None for textures
     /// and models written as another format, which are put together from both.
     pub async fn other_parts(this: Instance<Self>) -> Result<Vec<OtherPart>, String> {
-        let (archive, nodes, selection, format) = this
+        let (archive, nodes, selection, options) = this
             .with(|export| {
                 let selection = export.selection.clone()?;
-                Some((Arc::clone(&export.archive), Arc::clone(&export.nodes), selection, export.options.format))
+                Some((Arc::clone(&export.archive), Arc::clone(&export.nodes), selection, export.options.clone()))
             })
             .ok_or("This export has already started")?;
-        if format != browser::ExportFormat::Raw {
+        if options.format != browser::ExportFormat::Raw {
             return Ok(Vec::new());
         }
         blocking(move || {
             archive
-                .missing_parts(selection.iter().map(|index| nodes[index]))
+                .missing_parts(selection.iter().map(|index| nodes[index]), &options.shown)
                 .into_iter()
                 .filter_map(|node| Some(OtherPart { path: archive.path(node), size: archive.info(node)?.size as f64 }))
                 .collect()

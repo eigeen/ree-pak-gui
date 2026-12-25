@@ -1,8 +1,8 @@
 {
   "name": "REE Pak Tool",
   "id": "com.eigeen.reepaktool",
-  "version": "0.7.0",
-  "build": 1,
+  "version": "0.7.1",
+  "build": 2,
   "icon": "./assets/icon.png",
   "updater": { "github": "eigeen/ree-pak-gui" },
   "dependencies": {
